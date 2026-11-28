@@ -50,6 +50,7 @@ Where the js8core-new decoder stands against the best published decoder, and wha
 - **Fourth look, 2026-11-28 (section 19), reading and counting:** live, 16:02 UTC 27 Nov to 04:35 UTC 28 Nov, ours decoded 2,801 of 2,839 counted frames. Of the 38 it missed: 15 are nonsense text only JS8Call v2.2.0 decoded (likely its wrong frames), 12 are real chat from 5 stations at -15 to -25 dB that only JS8Core main decoded, 7 sit next to a stronger frame, 2 come from a station clock 2.5 s late, 2 other. Lab, 48 sets: ours 399,167 right frames, JS8Core main 366,769; main alone gets 1,194, half on Slow sets with drift, where drift costs ours 24.2% (Normal 1.9%). New reading: WSJT-X 3.0's whole-message matching ("a8"), Q65's drift search. [S164] [S165] [S166] Replayed through JS8Core main with its additions switched one at a time: adaptive whitening (a noise level per tone, less weight on burst-hit symbols) decodes 10 of the 12 alone, coherent likelihoods 8, the two together 11, all three with deep sync 12; ours decodes 0 of them in the same replay. [S167]
 - **Research on four ideas for ours, 2026-11-28 (section 19), reading plus one count:** a noise level per tone as a retry is the best supported (papers agree a plain energy reading misleads the decoder when one tone carries interference, and is slightly worse than plain reading in clean noise, so retry only); whole-message matching has the largest published gain (WSJT-X a8, about 3 dB deeper on expected replies, nothing on noise; JTDX's hint decodes +6% on air for one or two stale decodes an hour), but the CRC no longer protects it; phase-matched reading gains but breaks on drift and fading without a phase check; drift search is parked: on the live log the worst steady drift is about 5 Hz per minute, about 1 Hz across a Normal frame. [S168] [S169] [S170]
 - **Noise level per tone, built and tested 2026-11-28 (section 19), not on the VPS:** a candidate with 9+ of 21 sync matches that fails every pass is tried once more after the passes, on the audio they leave, with each tone scored against its own noise level and burst-hit symbols weighted down; belief propagation only, CRC kept, only when one tone's noise is 2.5 times another's or a burst hits, at most 4 tries per period and speed. All 1,040 saved live periods (1,144 clips, 21 to 28 Nov): Normal mode +17 frames, 0 lost (15 also decoded live by another decoder, 6 of them chat only JS8Core main got; 2 unconfirmed); Deep +12, 0 lost. Every retry result that reached the CRC check passed it (60 in Normal, 57 in Deep); on 1,296 noise-only files none reached it. 48 lab sets: 399,167 → 399,175 right frames, 0 lost, the same 10 wrong frames. Processor time within run-to-run variation (about 1%). [S171]
+- **Whole-message matching of heartbeat replies, built and tested 2026-11-28 (section 19), not on the VPS:** once a period has a decoded heartbeat reply, every reply a recently heard station could send to the answered station (all SNR values) is encoded as a whole frame, and the failed candidates with 7+ sync matches are scored against that list; accepted on section 13's rule (best score 0.16 or less, runner-up 1.5 times further), CRC kept. All 1,040 saved live periods with the heard lists the live engine would pass: Normal mode 3,357 → 3,416 (+59, +1.8%), 0 lost; Deep 3,450 → 3,497 (+47, +1.4%), 0 lost. 18 of the 59 were decoded live; single-frequency stations among the other 41 land on their usual frequency. Made-up heard stations: 0 frames. Processor time +5.2% Normal, +3.0% Deep. [S172]
 
 ## 2. Where we stand
 
@@ -3188,6 +3189,43 @@ The difference is smaller than the same build's change between rounds (up to 4%)
 
 **Not tested:** the live program with callsign hints on; the build on the VPS; Fast, Turbo and Slow lab sets in Deep.
 
+### Whole-message matching of heartbeat replies, built and tested (2026-11-28) [S172]
+
+Rob (2026-11-28): "now build whole-message matching". Built in `src\decoder\legacy_decoder.cpp` (`kListMinSync`, `kListMaxShare`, `kListMinRunnerUp`, the list round). Ours' own code; the acceptance rule is the one tested in section 13 [S106].
+
+**What it does.** After the hint round, when the period has decoded at least one heartbeat reply (so ours knows a station being answered) and the engine passed a heard list:
+- The list: every heartbeat reply one of the heard stations (up to 16, the last 10 minutes, from `CallsignHints`) could send to each answered station, SNR numbers 1 to 62. Each entry is encoded as a whole frame (all 174 bits).
+- Every candidate that failed with 7 or more of its 21 sync tones matching is scored against every entry, on the audio the passes left, with no subtraction. Score: the share of the evidence that disagrees with the entry, from both the 1-tone and the 3-tone reading, the smaller kept.
+- Accepted when the best entry's score is 0.16 or less and the runner-up's is at least 1.5 times it; then the CRC, readable-frame and different-frame-near checks. Section 13 measured this rule at 0 false matches on 50,000 replies not on the list.
+- No list round in periods with no heard list or no heartbeat reply decoded: the lab sets, the CI fixtures and noise-only files have neither.
+
+**Live audio** (offline, `scorecard\live\clip_ab.py`): all 1,040 saved periods (1,144 clips, 21 to 28 Nov). This time both builds get the heard list the live engine would pass: the stations ours decoded live in the 10 minutes before the period, newest first, at most 16 (from the VPS `live.jsonl`; 1,038 of 1,040 periods have one). Control `7ced39b` with the same lists.
+
+| Mode | `7ced39b` frames | New build | Gained | Lost |
+|---|---:|---:|---:|---:|
+| Normal | 3,357 | 3,416 | 59 (+1.8%) | 0 |
+| Deep | 3,450 | 3,497 | 47 (+1.4%) | 0 |
+
+- All 59 Normal gains are heartbeat replies. 18 were decoded live by another decoder or by ours live (for example `W5SDR: KQ4DNM HEARTBEAT SNR -14`, `KF4OFI: WV8T HEARTBEAT SNR +07`, `KC1NNR: VA3OSO HEARTBEAT SNR +03`).
+- The other 41 are not in the live log. Their senders were all heard live within 2 hours, except `KQ4YHA: WD4U`, sent in the period where `WD4U: KQ4YHA` was decoded. Stations that stay on one frequency land on it exactly: `KQ4MCA` 4 times at 201 to 203 Hz (heard live only at 200 to 203 Hz), `KD0MQO` 1,793.8 Hz (live 1,792 to 1,795), `KO4UXZ` 1,698.4 (1,697 to 1,700), `KC1OSZ` 1,838.5 (1,838 to 1,841), `KC0F` twice at 1,151 (1,150 to 1,151), `KI4HDU` 934.9 (935). A wrong match would land at a random candidate's frequency.
+- Made-up stations: every heard station's first letter changed to Q (calls not on the air), same audio, same list sizes: 0 frames gained, 0 lost, Normal mode, 1,038 periods.
+- The heard list alone (the existing hints, no list round) is worth 3,291 → 3,357 in the control.
+
+**Other checks.**
+- Lab: not run. The 48 sets hold no heartbeat reply and the lab program passes no heard list, so the list round cannot run there; the lab result is the same as `7ced39b`'s.
+- CI fixture recordings (`scorecard\wav0`, 9 files): the same 36 records, byte for byte.
+- The 19 project tests pass.
+- Processor time, all 1,040 periods with heard lists, user plus system seconds, both builds run back to back on each period:
+
+| Build | Normal mode | Deep |
+|---|---:|---:|
+| `7ced39b` | 370.6 | 740.0 |
+| New | 390.0 (+5.2%) | 761.9 (+3.0%) |
+
+The largest increase on one period: 0.14 s (Normal), 0.18 s (Deep).
+
+**Not tested:** other message kinds (SNR reports, RR) on the list; the live program; the build on the VPS; how often the round runs per period (not counted).
+
 ## Sources
 
 | ID | Source | How far I checked it |
@@ -3362,4 +3400,5 @@ The difference is smaller than the same build's change between rounds (up to 4%)
 | S169 | Phase, whole-message and drift reading, 2026-11-28: Cheng dissertation (PDF, read in part); WB2FKO, Synchronization in FT8, TAPR DCC 2019, https://tapr.org/wp-content/uploads/2019-4-WB2FKO.pdf; LogLab #68 and #71 descriptions, https://github.com/ckarc/LogLab/pull/71; WSJT-X user guide 3.0 (downloaded, a-priori and Q65 parts read); mfsk-core #468, https://github.com/jl1nie/mfsk-core/pull/468, and #463 (descriptions read through the GitHub API); CE3TSK, The FT8 decoder of the JTDX CE3TSK fork, https://ce3tsk.com/FT8_DECODER.pdf (read in part); WSJT-X `lib/qra/q65/q65.f90` (read: drift parts); Doppler-rate estimation for burst digital transmission (summary only); Hermes-Lite drift thread https://groups.google.com/g/hermes-lite/c/vD_hmoyAa9A and IC-7000 drift https://sm6vfz.wordpress.com/2019/11/16/ic-7000-short-term-frequency-stabilization/ (forum and blog) | Read; research only, nothing copied |
 | S170 | Live drift count, 2026-11-28: VPS `/home/w3bguru/js8live/results/live.jsonl` read in place over SSH (whole file, last line per frame, ours' frequency, else main's, else the original's), one-off script given on standard input (nothing written on the VPS): chains of one station in consecutive periods within 2 Hz, 4 or more frames, straight-line fit | Counted |
 | S171 | Noise level per tone, 2026-11-28: build in `src\decoder\legacy_decoder.cpp` on `69ca536`; test machine `js8live` (stopped after) with `/src/ours_tn` and `/tmp/b_ours_tn` (new), `/tmp/b_ours_tnu` (no try limit), `/tmp/b_ours_d049bdf` (control), counting copy `/tmp/b_ours_tnc` (`scorecard\live\patch_tncount.py`), trace copies (`patch_tndiag.py`, `patch_spotdiag.py`); 173 more VPS clips copied to `scorecard\live\newclips\` (md5 checked) beside `scorecard\hint-2026-11-27\vclips\` and `scorecard\live\vps_clips\`; `scorecard\live\clip_ab.py` (results `scorecard\live\tn_out\normal.jsonl` first version, `normal2.jsonl`, `deep.jsonl`), `clip_count.py`, `clip_cut.py`; gained frames looked up in VPS `live.jsonl` over SSH; lab `scorecard\.real_dec.py` (names `d049bdf`, `tn` in `scorecard\real_out\`); fixtures `scorecard\wav0`; `ctest` in `/tmp/b_ours_tn` | Run and counted |
+| S172 | Whole-message matching, 2026-11-28: build in `src\decoder\legacy_decoder.cpp` on `7ced39b`; test machine `js8live` (stopped after) with `/src/ours_wm`, `/tmp/b_ours_wm` (new), `/tmp/b_ours_tn` (control `7ced39b`); heard lists from VPS `live.jsonl` senders (`scorecard\live\tn_out\senders.txt`, made-up copy `senders_fake.txt`) through `scorecard\live\clip_ab.py` (`HEARD=`); results `scorecard\live\tn_out\wm_normal.jsonl`, `wm_deep.jsonl`, `wm_fake.jsonl`, counted with `scorecard\live\ab_diff.py`; gained frames named and placed with `scorecard\live\wm_check.py` on the VPS `live.jsonl` over SSH; processor time `scorecard\live\clip_cpu.py`; fixtures `scorecard\wav0`; `ctest` in `/tmp/b_ours_wm` | Run and counted |
 | S163 | PR #10 second review, 2026-11-27/28: punk-kaos's comment https://github.com/JS8Call-improved/JS8Core/pull/10#issuecomment-7229719110 (read through the GitHub API, 22:54 UTC); upstream `c4c6f53` (`git archive`); branch `spread-reading` worktree `scorecard\pr5-spread`; test machine `js8rv2` (Ubuntu 24.04, removed after) with builds `c4up` (upstream), `rv2` (retry last, old OSD limits, plus `patch_osdlog.py`), `rv3` (final, measured), `rv4` (final code with the smaller diff, compared with `rv3` by `cmp`); scripts, logs and summaries in `scorecard\pr5-review2-2026-11-27\` (`chain1.out`, `chain2.out`, `calib1.txt`, `check4.out`, `ci3.out`, `ci_rest.out`, `count*.txt`, `sum*.txt`, `gl*.txt`, `fade2.txt`, `cpusum2.txt`); 48 real-traffic sets and fading/noise sets in `scorecard\` as in [S152] and [S155] | Run and checked |

@@ -254,6 +254,24 @@ constexpr int kLocalNoiseReach = 1;
 constexpr double kToneNoiseSpread = 2.5;
 constexpr int kToneNoiseTries = 4;
 
+// Whole-message matching for heartbeat replies (2026-11-28), WSJT-X a7
+// style. After the hint round, each candidate that failed with at least
+// kListMinSync of its 21 sync tones matching is scored against every frame
+// "<heard station>: <answered station> HEARTBEAT SNR nn": the heard stations
+// the engine passes (DecodeState::hint_heard_calls), the stations answered by
+// heartbeat replies decoded this period, the 62 SNR values. A frame's score
+// is the share of the reading's total strength that disagrees with it, the
+// smaller of the 1-tone and the 3-tone reading's. The best frame is kept
+// when its score is at most kListMaxShare and the runner-up's is at least
+// kListMinRunnerUp times larger. No LDPC decode, and the CRC gives no
+// protection: every listed frame is a valid frame. Limits from the test of
+// 2026-11-22: 50,000 replies from stations not on the list (69,088 signals
+// scored, the worst case: only the sender and the SNR differ), 0 false
+// matches. See the research note, sections 13 and 19.
+constexpr int kListMinSync = 7;
+constexpr float kListMaxShare = 0.16f;
+constexpr float kListMinRunnerUp = 1.5f;
+
 // Answered-station hint (2026-11-27). A heartbeat reply reads
 // "<sender>: <answered station> HEARTBEAT SNR nn", so every directed frame
 // with the HEARTBEAT SNR command decoded in a period names a station being
@@ -407,6 +425,10 @@ class ChannelDecoder {
   // reports whether that attempt ran belief propagation.
   bool tone_noise_ = false;
   bool tone_noise_tried_ = false;
+  // Set for the list round (see kListMaxShare); the listed frames' codeword
+  // bits as +1 (a 1 bit) or -1, in reading order.
+  bool list_only_ = false;
+  std::vector<std::array<float, kCodeLength>> list_frames_;
   // Sync matches (of 21) of the last attempt's fit.
   int last_sync_matches_ = 0;
   // The first attempt's fit, so Deep's second attempt can skip a fit that
@@ -1609,6 +1631,53 @@ std::optional<Frame> ChannelDecoder<Mode>::attempt_decode(
     }
   }
 
+  // List round (see kListMaxShare): score against every listed frame.
+  if (list_only_) {
+    if (sync_matches < kListMinSync || list_frames_.empty()) return std::nullopt;
+    build_block_llr(3, block_llr);
+    float evidence_one = 0.0f;
+    float evidence_three = 0.0f;
+    for (float value : pristine_amplitude_llr) evidence_one += std::abs(value);
+    for (float value : block_llr) evidence_three += std::abs(value);
+    if (!(evidence_one > 0.0f) || !(evidence_three > 0.0f)) return std::nullopt;
+    float best = 3.0f;
+    float runner_up = 3.0f;
+    std::size_t which = 0;
+    for (std::size_t entry = 0; entry < list_frames_.size(); ++entry) {
+      auto const& sign = list_frames_[entry];
+      float dot_one = 0.0f;
+      float dot_three = 0.0f;
+      for (std::size_t i = 0; i < static_cast<std::size_t>(kCodeLength); ++i) {
+        dot_one += pristine_amplitude_llr[i] * sign[i];
+        dot_three += block_llr[i] * sign[i];
+      }
+      float const share = std::min(0.5f * (evidence_one - dot_one) / evidence_one,
+                                   0.5f * (evidence_three - dot_three) / evidence_three);
+      if (share < best) {
+        runner_up = best;
+        best = share;
+        which = entry;
+      } else if (share < runner_up) {
+        runner_up = share;
+      }
+    }
+    if (best > kListMaxShare || runner_up < kListMinRunnerUp * best) return std::nullopt;
+    auto const& sign = list_frames_[which];
+    hard_errors = 0;
+    for (std::size_t i = 0; i < static_cast<std::size_t>(kCodeLength); ++i) {
+      codeword[i] = sign[i] > 0.0f ? 1 : 0;
+      if ((pristine_amplitude_llr[i] > 0.0f) != (codeword[i] != 0)) ++hard_errors;
+    }
+    for (std::size_t i = 0; i < kPayloadBits; ++i) payload[i] = codeword[kPayloadBits + i];
+    snr = -99.0f;
+    if (!decoder::crc_ok(payload) || !frame_readable(payload) ||
+        different_frame_near(frequency, offset, decoder::decode_message(payload))) {
+      hard_errors = -1;
+      return std::nullopt;
+    }
+    return finish();
+  }
+
   // Tone-noise retry (see kToneNoiseSpread): this reading and belief
   // propagation only.
   if (tone_noise_) {
@@ -2092,6 +2161,8 @@ std::size_t ChannelDecoder<Mode>::operator()(dec_data const& data, int position,
   answered_only_ = false;
   // Candidates that failed with enough sync for a hint (frequency, offset).
   std::vector<std::pair<float, float>> hint_spots;
+  // Candidates that failed with enough sync for the list round.
+  std::vector<std::pair<float, float>> list_spots;
   int rescue_budget = 32;
   build_hints(data);
   deep_ = data.params.deep;
@@ -2168,6 +2239,9 @@ std::size_t ChannelDecoder<Mode>::operator()(dec_data const& data, int position,
       if (!frame) {
         if (candidate_sync_matches_ >= kOsdMinSyncMatches) {
           hint_spots.emplace_back(candidate.frequency, candidate.offset);
+        }
+        if (candidate_sync_matches_ >= kListMinSync) {
+          list_spots.emplace_back(candidate.frequency, candidate.offset);
         }
         continue;
       }
@@ -2296,6 +2370,88 @@ std::size_t ChannelDecoder<Mode>::operator()(dec_data const& data, int position,
       reported_.push_back({frequency, offset, slot->first.text});
     }
     answered_only_ = false;
+  }
+
+  // List round (see kListMaxShare): the failed candidates once more, on the
+  // audio as the passes left it, scored against every likely heartbeat reply.
+  // No subtraction. A candidate found again in a later pass is tried once.
+  if (!answered_calls_.empty() && !list_spots.empty()) {
+    list_frames_.clear();
+    std::uint32_t const own = data.hint_own_call & 0x0FFFFFFFu;
+    std::vector<std::uint32_t> heard;
+    for (std::uint32_t call : data.hint_heard_calls) {
+      call &= 0x0FFFFFFFu;
+      if (call == 0 || call == own) continue;
+      if (std::find(heard.begin(), heard.end(), call) != heard.end()) continue;
+      heard.push_back(call);
+      if (heard.size() == kHintMaxHeard) break;
+    }
+    for (std::uint32_t from : heard) {
+      for (std::uint32_t to : answered_calls_) {
+        if (to == from) continue;
+        for (int number = 1; number <= 62; ++number) {
+          // Directed frame (type 3), command HEARTBEAT SNR, both portable
+          // flags clear, the SNR number; first and last frame (type 3).
+          std::uint64_t const value = (std::uint64_t{3} << 61) | (std::uint64_t{from} << 33) |
+                                      (std::uint64_t{to} << 5) |
+                                      static_cast<std::uint64_t>(kHeartbeatSnrCommand);
+          std::string const text =
+              protocol::varicode::pack72bits(value, static_cast<std::uint8_t>(number));
+          std::array<int, kChannelSymbols> tones{};
+          legacy_encode(3, kCostas, text.c_str(), tones.data());
+          std::array<float, kCodeLength> sign{};
+          for (std::size_t k = 0; k < 29; ++k) {
+            for (std::size_t b = 0; b < 3; ++b) {
+              sign[3 * k + b] = ((tones[7 + k] >> (2 - b)) & 1) ? 1.0f : -1.0f;
+              sign[87 + 3 * k + b] = ((tones[43 + k] >> (2 - b)) & 1) ? 1.0f : -1.0f;
+            }
+          }
+          list_frames_.push_back(sign);
+        }
+      }
+    }
+
+    if (!list_frames_.empty()) {
+      prepare_baseband();
+      list_only_ = true;
+      std::vector<std::pair<float, float>> tried;
+      for (auto const& spot : list_spots) {
+        bool seen = false;
+        for (auto const& earlier : tried) {
+          if (std::abs(earlier.first - spot.first) < 0.5f &&
+              std::abs(earlier.second - spot.second) < 0.01f) {
+            seen = true;
+            break;
+          }
+        }
+        if (seen) continue;
+        tried.push_back(spot);
+
+        float frequency = spot.first;
+        float offset = spot.second;
+        int hard_errors = -1;
+        float snr = 0.0f;
+        int no_rescues = 0;
+        auto frame = attempt_decode(data.params.syncStats, false, frequency, offset,
+                                    hard_errors, snr, no_rescues, emit);
+        if (!frame) continue;
+
+        int const rounded_snr = static_cast<int>(std::round(snr));
+        auto [slot, inserted] = decoded.try_emplace(std::move(*frame), rounded_snr);
+        if (!inserted) continue;
+
+        emit(events::Decoded{data.params.utc,
+                             rounded_snr,
+                             offset - Mode::start_seconds,
+                             frequency,
+                             slot->first.text,
+                             slot->first.type,
+                             1.0f - hard_errors / 60.0f,
+                             Mode::event_mode});
+        reported_.push_back({frequency, offset, slot->first.text});
+      }
+      list_only_ = false;
+    }
   }
 
   return decoded.size();
