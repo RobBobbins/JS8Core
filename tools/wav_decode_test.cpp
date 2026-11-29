@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -90,11 +91,14 @@ std::string hex_text(std::string const& payload) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  // Options: --records, --deep, --hint-own CALL, --hint-heard CALL[,CALL...]
+  // Options: --records, --deep, --hint-own CALL, --hint-heard CALL[@dt][,CALL[@dt]...]
   bool records = false;
   bool deep = false;
   std::uint32_t hint_own = 0;
   std::vector<std::uint32_t> hint_heard;
+  std::vector<float> hint_heard_dt;
+  std::vector<std::uint64_t> hint_heard_texts;
+  std::vector<float> hint_heard_text_dt;
   int mode_arg = 1;
   for (; mode_arg < argc; ++mode_arg) {
     std::string const option = argv[mode_arg];
@@ -103,15 +107,35 @@ int main(int argc, char** argv) {
     } else if (option == "--deep") {
       deep = true;
     } else if (option == "--hint-own" && mode_arg + 1 < argc) {
-      hint_own = protocol::varicode::pack_callsign(argv[++mode_arg], nullptr);
+      bool portable = false;
+      hint_own = protocol::varicode::pack_callsign(argv[++mode_arg], &portable);
+      if (portable) hint_own |= kHintPortable;
     } else if (option == "--hint-heard" && mode_arg + 1 < argc) {
       std::string const list = argv[++mode_arg];
       std::size_t start = 0;
       while (start <= list.size()) {
         std::size_t const end = std::min(list.find(',', start), list.size());
         if (end > start) {
-          hint_heard.push_back(protocol::varicode::pack_callsign(
-              list.substr(start, end - start), nullptr));
+          // CALL or CALL@dt: dt is the station's expected time offset in
+          // seconds (DecodeState::hint_heard_dt); without it, none is known.
+          std::string item = list.substr(start, end - start);
+          float dt = std::numeric_limits<float>::quiet_NaN();
+          if (auto const at = item.find('@'); at != std::string::npos) {
+            dt = std::stof(item.substr(at + 1));
+            item.resize(at);
+          }
+          // A stroked callsign other than "/P" goes as 50-bit text
+          // (DecodeState::hint_heard_texts).
+          if (protocol::varicode::is_compound_callsign(item)) {
+            hint_heard_texts.push_back(protocol::varicode::pack_alphanumeric50(item));
+            hint_heard_text_dt.push_back(dt);
+          } else {
+            bool portable = false;
+            std::uint32_t call = protocol::varicode::pack_callsign(item, &portable);
+            if (portable) call |= kHintPortable;
+            hint_heard.push_back(call);
+            hint_heard_dt.push_back(dt);
+          }
         }
         start = end + 1;
       }
@@ -122,7 +146,7 @@ int main(int argc, char** argv) {
   if (argc < mode_arg + 2) {
     std::fprintf(stderr,
                  "usage: %s [--records] [--deep] [--hint-own CALL] "
-                 "[--hint-heard CALL,...] <mode A|B|C|E> <file.wav>...\n", argv[0]);
+                 "[--hint-heard CALL[@dt],...] <mode A|B|C|E> <file.wav>...\n", argv[0]);
     return 2;
   }
 
@@ -153,6 +177,9 @@ int main(int argc, char** argv) {
     state.params.deep = deep;
     state.hint_own_call = hint_own;
     state.hint_heard_calls = hint_heard;
+    state.hint_heard_dt = hint_heard_dt;
+    state.hint_heard_texts = hint_heard_texts;
+    state.hint_heard_text_dt = hint_heard_text_dt;
 
     int count = 0;
     if (mode == 'A' || mode == 'a') {

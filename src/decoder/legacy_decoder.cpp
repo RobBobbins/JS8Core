@@ -341,6 +341,19 @@ inline constexpr int kReadSamples =
 constexpr float kHintMaxDiscrepancy = 0.12f;
 constexpr std::size_t kHintMaxHeard = 16;
 
+// Hint time check (2026-11-29). A hint result (callsign hints, answered-
+// station hints, list round) whose sender is a heard station with a known
+// time (DecodeState::hint_heard_dt) must sit within kHintMaxTimeMove seconds
+// of that time. Plain decodes are never checked. A JS8Call Plus 1.0.1 user
+// saw "VA3OSO/P" at -60 dB and -3.47 s from the heard-station hint; the
+// station's own frames were at +0.22 s. On 1,223 live periods, a station's
+// time moved more than 1 s between frames in 37 of 19,356 cases (0.19%);
+// at 0.5 s, 99 (0.51%), and 3 real hint frames were lost (moves of 0.50 to
+// 0.57 s). The known wrong hint frames were 2.2 s to 3.7 s off.
+// The hints also carry each station's "/P" flag (payload 64 from, 65 to),
+// which they had left free. See the research note, section 20.
+constexpr float kHintMaxTimeMove = 1.0f;
+
 // Largest number of data symbols per block for noncoherent block detection
 // (8^3 = 512 tone sequences). Blocks of 2 and 3 are read.
 constexpr int kBlockSymbols = 3;
@@ -515,6 +528,40 @@ class ChannelDecoder {
 
   // Payload bits each hint fixes: 0 or 1, or -1 where the hint says nothing.
   std::vector<std::array<std::int8_t, kPayloadBits>> hints_;
+  // Heard stations (28-bit packed callsign) with a known expected time offset.
+  std::vector<std::pair<std::uint32_t, float>> heard_times_;
+  // Heard stroked callsigns (50-bit text) with a known expected time offset.
+  std::vector<std::pair<std::uint64_t, float>> heard_text_times_;
+
+  // Hint time check (see kHintMaxTimeMove): false when the payload is a
+  // directed frame from a heard station, or a heartbeat, CQ or identity frame
+  // from a heard stroked callsign, whose time is known, and the frame sits
+  // more than kHintMaxTimeMove from it.
+  bool sender_time_ok(std::array<std::int8_t, kPayloadBits> const& payload,
+                      float offset) const {
+    auto const off_time = [&](float dt) {
+      return std::abs(offset - Mode::start_seconds - dt) > kHintMaxTimeMove;
+    };
+    if (payload[0] == 0 && payload[1] == 0) {
+      std::uint64_t text = 0;
+      for (std::size_t i = 0; i < 50; ++i) {
+        text = (text << 1) | static_cast<std::uint64_t>(payload[3 + i]);
+      }
+      for (auto const& [heard, dt] : heard_text_times_) {
+        if (heard == text) return !off_time(dt);
+      }
+      return true;
+    }
+    if (payload[0] != 0 || payload[1] != 1 || payload[2] != 1) return true;
+    std::uint32_t from = 0;
+    for (std::size_t i = 0; i < 28; ++i) {
+      from = (from << 1) | static_cast<std::uint32_t>(payload[3 + i]);
+    }
+    for (auto const& [call, dt] : heard_times_) {
+      if (call == from) return !off_time(dt);
+    }
+    return true;
+  }
 
   // Deep decoding (DecodeParams::deep) for the current decode.
   bool deep_ = false;
@@ -1727,6 +1774,7 @@ std::optional<Frame> ChannelDecoder<Mode>::attempt_decode(
     for (std::size_t i = 0; i < kPayloadBits; ++i) payload[i] = codeword[kPayloadBits + i];
     snr = -99.0f;
     if (!decoder::crc_ok(payload) || !frame_readable(payload) ||
+        !sender_time_ok(payload, offset) ||
         different_frame_near(frequency, offset, decoder::decode_message(payload))) {
       hard_errors = -1;
       return std::nullopt;
@@ -2008,13 +2056,14 @@ std::optional<Frame> ChannelDecoder<Mode>::attempt_decode(
         hinted_llr[kPayloadBits + bit] = hint[bit] ? certain : -certain;
       }
 
-      // The hinted bits must survive, and the frame must be a well-formed
-      // directed frame: its 6-bit number field (payload 66-71) is 0 unless
-      // the 5-bit command (payload 59-63) is SNR (25) or HEARTBEAT SNR (29).
+      // The hinted bits must survive, and a directed frame must be well
+      // formed: its 6-bit number field (payload 66-71) is 0 unless the 5-bit
+      // command (payload 59-63) is SNR (25) or HEARTBEAT SNR (29).
       auto keeps_hint = [&] {
         for (std::size_t bit = 0; bit < kPayloadBits; ++bit) {
           if (hint[bit] >= 0 && payload[bit] != hint[bit]) return false;
         }
+        if (payload[0] != 0 || payload[1] != 1 || payload[2] != 1) return true;
         int command = 0;
         for (std::size_t bit = 59; bit < 64; ++bit) command = (command << 1) | payload[bit];
         int number = 0;
@@ -2048,7 +2097,8 @@ std::optional<Frame> ChannelDecoder<Mode>::attempt_decode(
             : decoder::ordered_statistics_decode(hinted_llr, payload, codeword,
                                                  kOsdOrder, &unused);
         if (result < 0 || !keeps_hint() || !decoder::crc_ok(payload) ||
-            !frame_readable(payload) || !within_limit()) {
+            !frame_readable(payload) || !within_limit() ||
+            !sender_time_ok(payload, offset)) {
           continue;
         }
         if (answered_only_ &&
@@ -2067,20 +2117,31 @@ std::optional<Frame> ChannelDecoder<Mode>::attempt_decode(
 template <typename Mode>
 void ChannelDecoder<Mode>::build_hints(dec_data const& data) {
   hints_.clear();
-  std::uint32_t const own = data.hint_own_call & 0x0FFFFFFFu;
+  heard_times_.clear();
+  // Callsigns keep their "/P" flag (kHintPortable) here.
+  std::uint32_t const own = data.hint_own_call & (0x0FFFFFFFu | kHintPortable);
 
   std::vector<std::uint32_t> heard;
-  for (std::uint32_t call : data.hint_heard_calls) {
-    call &= 0x0FFFFFFFu;
-    if (call == 0 || call == own) continue;
-    if (std::find(heard.begin(), heard.end(), call) != heard.end()) continue;
+  for (std::size_t index = 0; index < data.hint_heard_calls.size(); ++index) {
+    std::uint32_t const call = data.hint_heard_calls[index] & (0x0FFFFFFFu | kHintPortable);
+    std::uint32_t const base = call & 0x0FFFFFFFu;
+    if (base == 0 || base == (own & 0x0FFFFFFFu)) continue;
+    if (std::find_if(heard.begin(), heard.end(), [&](std::uint32_t earlier) {
+          return (earlier & 0x0FFFFFFFu) == base;
+        }) != heard.end()) {
+      continue;
+    }
     heard.push_back(call);
+    if (index < data.hint_heard_dt.size() && std::isfinite(data.hint_heard_dt[index])) {
+      heard_times_.emplace_back(base, data.hint_heard_dt[index]);
+    }
     if (heard.size() == kHintMaxHeard) break;
   }
 
   // Directed frame: 3-bit frame type 3, then the 28-bit from and to
-  // callsigns, most significant bit first. It always opens a transmission:
-  // first-frame flag set (payload 74), data flag clear (payload 72).
+  // callsigns, most significant bit first, and their "/P" flags (payload 64
+  // from, 65 to). It always opens a transmission: first-frame flag set
+  // (payload 74), data flag clear (payload 72).
   auto directed = [&](std::uint32_t from, std::uint32_t to) {
     std::array<std::int8_t, kPayloadBits> hint;
     hint.fill(-1);
@@ -2089,13 +2150,14 @@ void ChannelDecoder<Mode>::build_hints(dec_data const& data) {
     hint[2] = 1;
     hint[72] = 0;
     hint[74] = 1;
-    auto put = [&](std::size_t first, std::uint32_t call) {
+    auto put = [&](std::size_t first, std::size_t portable_bit, std::uint32_t call) {
       for (std::size_t i = 0; i < 28; ++i) {
         hint[first + i] = static_cast<std::int8_t>((call >> (27 - i)) & 1u);
       }
+      hint[portable_bit] = (call & kHintPortable) != 0 ? 1 : 0;
     };
-    if (from != 0) put(3, from);
-    if (to != 0) put(31, to);
+    if (from != 0) put(3, 64, from);
+    if (to != 0) put(31, 65, to);
     hints_.push_back(hint);
   };
 
@@ -2106,6 +2168,33 @@ void ChannelDecoder<Mode>::build_hints(dec_data const& data) {
     directed(0, own);
   }
   for (std::uint32_t call : heard) directed(call, 0);
+
+  // Heard stroked callsigns (DecodeState::hint_heard_texts). Such a station
+  // opens each transmission with its callsign as 50-bit text: a heartbeat or
+  // CQ frame (type 0) or an identity frame (type 1). The hint fixes type bits
+  // 0 and 1 (bit 2 free: either kind), the text exactly as heard (payload
+  // 3-52), data flag clear (72) and first-frame flag set (74).
+  heard_text_times_.clear();
+  std::vector<std::uint64_t> texts;
+  for (std::size_t index = 0; index < data.hint_heard_texts.size(); ++index) {
+    std::uint64_t const text = data.hint_heard_texts[index] & ((std::uint64_t{1} << 50) - 1);
+    if (text == 0 || std::find(texts.begin(), texts.end(), text) != texts.end()) continue;
+    texts.push_back(text);
+    if (index < data.hint_heard_text_dt.size() && std::isfinite(data.hint_heard_text_dt[index])) {
+      heard_text_times_.emplace_back(text, data.hint_heard_text_dt[index]);
+    }
+    std::array<std::int8_t, kPayloadBits> hint;
+    hint.fill(-1);
+    hint[0] = 0;
+    hint[1] = 0;
+    for (std::size_t i = 0; i < 50; ++i) {
+      hint[3 + i] = static_cast<std::int8_t>((text >> (49 - i)) & 1u);
+    }
+    hint[72] = 0;
+    hint[74] = 1;
+    hints_.push_back(hint);
+    if (texts.size() == kHintMaxHeard) break;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2517,23 +2606,31 @@ std::size_t ChannelDecoder<Mode>::operator()(dec_data const& data, int position,
     std::uint32_t const own = data.hint_own_call & 0x0FFFFFFFu;
     std::vector<std::uint32_t> heard;
     for (std::uint32_t call : data.hint_heard_calls) {
-      call &= 0x0FFFFFFFu;
-      if (call == 0 || call == own) continue;
-      if (std::find(heard.begin(), heard.end(), call) != heard.end()) continue;
+      call &= 0x0FFFFFFFu | kHintPortable;
+      std::uint32_t const base = call & 0x0FFFFFFFu;
+      if (base == 0 || base == own) continue;
+      if (std::find_if(heard.begin(), heard.end(), [&](std::uint32_t earlier) {
+            return (earlier & 0x0FFFFFFFu) == base;
+          }) != heard.end()) {
+        continue;
+      }
       heard.push_back(call);
       if (heard.size() == kHintMaxHeard) break;
     }
-    for (std::uint32_t from : heard) {
+    for (std::uint32_t const heard_call : heard) {
+      std::uint32_t const from = heard_call & 0x0FFFFFFFu;
+      int const from_portable = (heard_call & kHintPortable) != 0 ? 0x80 : 0;
       for (std::uint32_t to : answered_calls_) {
         if (to == from) continue;
         for (int number = 1; number <= 62; ++number) {
-          // Directed frame (type 3), command HEARTBEAT SNR, both portable
-          // flags clear, the SNR number; first and last frame (type 3).
+          // Directed frame (type 3), command HEARTBEAT SNR, the sender's
+          // portable flag as heard, the answered station's clear, the SNR
+          // number; first and last frame (type 3).
           std::uint64_t const value = (std::uint64_t{3} << 61) | (std::uint64_t{from} << 33) |
                                       (std::uint64_t{to} << 5) |
                                       static_cast<std::uint64_t>(kHeartbeatSnrCommand);
-          std::string const text =
-              protocol::varicode::pack72bits(value, static_cast<std::uint8_t>(number));
+          std::string const text = protocol::varicode::pack72bits(
+              value, static_cast<std::uint8_t>(from_portable | number));
           std::array<int, kChannelSymbols> tones{};
           legacy_encode(3, kCostas, text.c_str(), tones.data());
           std::array<float, kCodeLength> sign{};

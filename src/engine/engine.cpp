@@ -1865,7 +1865,7 @@ class Js8EngineImpl final : public Js8Engine {
         if (!running_.load(std::memory_order_acquire) ||
             session != session_generation_.load(std::memory_order_acquire)) return;
         if (auto const* decoded = std::get_if<events::Decoded>(&event)) {
-          hints_.note(*decoded, std::chrono::steady_clock::now());
+          hints_.note(*decoded, std::chrono::steady_clock::now(), task.drift_ms_at_capture);
           auto out = *decoded;
           out.drift_ms = estimate_drift(task, out);
           out.capture_drift_ms = task.drift_ms_at_capture;

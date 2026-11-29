@@ -54,6 +54,8 @@ Where the js8core-new decoder stands against the best published decoder, and wha
 - **Phase-matched reading across the frame, built and tested 2026-11-28 (section 19), not kept:** the carrier phase fitted from the 21 sync tones (turn per symbol and per tone), with a phase check per sync block, as a retry after the passes: +1 frame, 0 lost on 1,040 live periods. On the same attempts, scoring with the phase decodes 12% fewer frames than scoring on power. Reason, measured on 4,441 decoded live frames: the carrier phase wanders a median 0.67 rad off a straight line within a strong Normal frame (noise alone 0.04), 0.53 rad after a drift fit; Turbo's 6 s frames 0.28. Ours' 2- and 3-symbol blocks already use the phase where it holds. Diff kept in `scorecard\live\phase_round.patch`. [S173]
 - **Live misses sorted again, and frames no decoder got, 2026-11-29 (section 19):** of 96 frames ours missed live in 20 hours, 29 are likely wrong frames of v2.2.0; of the other 67, 18 are lost on the live side, the fork build `baf982b` gets 10, only the 1,400-sample subtraction window gets 21, only Deep 9, none of ours 9. In 916 Normal and 1,690 Fast periods of 639 newer clips: 27 frames with 17+ sync matches and 69 with 14-16 that no decoder got, weak frames (data 8.8 dB over the noise against 22.4 dB for decoded ones); Deep gets 8 of the 96, the short window none. [S174]
 - **Neighbour re-subtraction with the 1,400-sample window, built 2026-11-29 (section 19), not committed:** after the passes, each frame at -10 dB or stronger is subtracted again with the 1,400-sample window, and candidates next to it are searched for again and decoded (up to 50 per period). On 1,223 live periods: Normal 4,031 → 4,120 (+89, +2.2%), Deep 4,123 → 4,210 (+87, +2.1%), 0 lost; processor time +6.4% Normal, +3.2% Deep (+13.2% / +6.6% when every frame was redone); 17 of [S174]'s 21 window misses. Lab 48 sets unchanged (399,175 right, 10 wrong); fake heard list 0; fixtures pass, 19 tests pass. [S175]
+- **Deep split into its 7 parts, measured 2026-11-29 (section 19):** Normal plus one part on 1,223 live periods: full hint round +58 frames, +0.2% time, but the wrong-frame chances that keep it Deep only; reading scale 6.0 +24, +32.2% time; smoothed second attempt +19, +39.8%; pass 9 +7, +1.1%, with more wrong-frame chances; the other three 0 to 5. All of Deep +95 for +93.4%. No single part gets most of the 17 frames only Deep got for little cost. [S176]
+- **Wrong hint frame in JS8Call Plus 1.0.1, fixed 2026-11-29 (section 20):** a callsign heard can no longer be guessed as a different callsign, and a hint result from a heard station must land within 1 s of that station's last time (drift-corrected; 0.5 s at first, changed to 1 s by Rob). On 1,223 live periods at 1 s: Normal 4,120 → 4,122, Deep 4,210 → 4,211; 0 real frames lost, 1 wrong frame removed, 2 to 3 gained; processor time +0.6% (measured at 0.5 s). All 4 known wrong hint frames (the user's `VA3OSO/P` and 3 from the live test) are stopped. Heard stroked callsigns (such as `N3VDY/QRP`) are now guessed too, exactly as heard: no change on the live clips (20 of 1,223 periods have one), 0 wrong frames, +0.3% processor time on real lists, +40% to +44% when 16 stroked stations are heard. [S177]
 
 ## 2. Where we stand
 
@@ -3355,6 +3357,149 @@ Where the round's time went (timing copy `scorecard\live\patch_rsprof.py`, `rs_p
 - Lab time limits: `.real_dec.py`'s 21 Nov estimates are out of date; `baf982b` takes 70 s on `rn_flat` against 49 s estimated. A run of the second version with `EST_MULT=1.3` stopped 35 of 48 sets at their limits; the third version's run used `EST_MULT=2.0` and finished all 48.
 - `scorecard\live\gain_check.py` paired texts by line order with `/tmp/unpack`'s output, which does not always follow the input; it printed wrong texts (not wrong counts) for some frames until it matched by frame. Fixed 2026-11-29.
 
+### Which part of Deep gets the frames Normal misses, and what each part costs (2026-11-29) [S176]
+
+Lead (2) of [S174]. Measured on `e63f511`; nothing built into the decoder.
+
+**Research** (search summaries and two pages read by a fetch helper): WSJT-X 2.6.1 `ft8_decode.f90` splits its depth setting into separate parts: sync threshold (`syncmin` 1.6 at depth 1-2, 1.3 at 3), number of passes (2 or 3), the depth handed to the decoder (`ndeep`), and start-time refinement of the subtraction (`lrefinedt`, depth 3 only). An analysis of WSJT-X 3.1 improved (asahi-net.or.jp, vj5y-tkur) reports that a 2-stage setting keeps about 99.5% of the 3-stage setting's decodes, attributed to DG2YCB; it gives no time figures. So a deep setting made of parts, each worth measuring on its own, is the usual design.
+
+**Ours' Deep, 7 parts** (test copy `scorecard\live\patch_deepparts.py`: `JS8_DP_ON` turns parts on in Normal, `JS8_DP_OFF` off in Deep; with neither set it gives `e63f511`'s fixture records exactly, in Normal and Deep): 0 a second attempt with the smoothed fit for every failed candidate (Normal smooths only when the side tones are strong); 1 reading scale 6.0 (Normal 2.83); 2 spread boldness 2.5 (Normal 1.4); 3 pass 9, the last try on the 2-tone reading; 4 pass 10 without the 10-sync rule; 5 iterative demapping in pass 11; 6 the full hint round (Normal: the safe round).
+
+**Normal plus one part, 1,223 live periods** (heard lists as live; frames against Normal `e63f511`; processor time `clip_cpu_multi.py`, one run; targets: the 9 live misses of [S174] only Deep got, and the 8 unheard frames Deep got, `deep_targets.py`, `deep_unheard.py`):
+
+| Normal plus | Gained | Lost | Of the 17 targets | Processor time |
+|---|---:|---:|---:|---:|
+| 0 smoothed second attempt | 19 | 3 | 4 | +39.8% |
+| 1 reading scale 6.0 | 24 | 3 | 7 | +32.2% |
+| 2 spread boldness 2.5 | 5 | 1 | 0 | not timed |
+| 3 pass 9 | 7 | 0 | 3 | +1.1% |
+| 4 pass 10 without the 10-sync rule | 1 | 0 | 0 | not timed |
+| 5 demapping in pass 11 | 0 | 0 | 0 | not timed |
+| 6 full hint round | 58 | 1 | 7 | +0.2% |
+| All of Deep | 95 | 5 | 17 | +93.4% |
+
+- Of the 9 live misses: part 1 gets 4 (`KJ4UYO: KB1CAD HEARTBEAT SNR +07`, `KU4B: KI5LEG HEARTBEAT SNR -07`, Fast `KO4EYG: WA9TDD HEARTBEAT SNR -04`, `.0.3`), part 0 gets 2 (`W9JUN: KO4EYG HEARTBEAT SNR -10`, `MY SYSTEM?`), part 3 gets 2 (`KQ4TGD: KD2UWR HEARTBEAT SNR +03`, `N0KQX: KX3DX SNR +11`), and `KE8SNO: KJ4CTD HEARTBEAT SNR -09` needs two or more parts together. Of the 8 unheard: part 6 gets 7, part 1 3, part 0 2, part 3 1.
+- The two cheap parts carry wrong-frame cost measured before: part 6 adds 698 chances on 1,441 live periods (section 18, about 0.17 expected wrong frames per 6 hours, 2 accepted wrong frames with made-up stations), which is why it runs in Deep only (Rob, 2026-11-27); part 3 on 400 noise files added 32 results reaching the CRC check to the 66 of passes 8 and 10 (2026-11-19, about 1.5 times the chance of a wrong frame).
+- The two parts that cost little in wrong frames cost about a third more processor time each, for under 0.6% more frames.
+- Answer to the lead: no single part of Deep gets most of the 17 for little cost. Part 6 and part 3 are cheap in time but raise the wrong-frame chance; parts 0 and 1 are safe but cost +32% to +40% time.
+- `scorecard\live\clip_ab.py` now takes `RESUME=1` (keep the rows already saved, decode only the rest): the 9-program run hit its 450 s limit at 1,174 of 1,223 periods, and the rest was decoded that way.
+
+## 20. A wrong callsign-hint frame in JS8Call Plus 1.0.1: a callsign heard cannot be guessed as a different callsign, and a time check (2026-11-29) [S177]
+
+**The report.** A JS8Call Plus 1.0.1 user (decoder `149b046`) had this row in the Callsigns list: `VA3OSO/P`, 5 minutes, -60 dB, 2031 Hz, -3470 ms. VA3OSO never sends as /P. His real frames sit at about +0.22 s.
+
+**Cause, from the code.**
+- The user had heard VA3OSO about 10 minutes earlier. So the heard-station hint "VA3OSO to anyone" was on. That hint fixes the 28 from-callsign bits.
+- It left the two "/P" flags free (payload bit 64 = from, bit 65 = to; extra byte bits 7 and 6, `varicode_frames.cpp`). `CallsignHints` dropped "/P" when it stored a station.
+- The CRC passed by chance (1 in 4,096 per CRC-checked try). Nothing checked the level or the time.
+- -60 dB is the floor of the level scale: no signal on the decoded tones. -3.47 s is possible only at Fast (earliest candidate time about -3.55 s).
+
+**The callsign fix** (Rob's rule): a callsign heard cannot be guessed as a different callsign. VA3OSO heard is never guessed as VA3OSO/P, and VA3OSO/QRP heard is guessed only as VA3OSO/QRP.
+
+**Built** (on `e63f511`):
+- `CallsignHints` keeps the "/P" flag for the own callsign and each heard station (`kHintPortable`, bit 28 of the packed callsign).
+- It also keeps each heard station's last time offset, less the clock correction (drift) that frame was captured with. `fill` hands the decoder the time expected at this decode's correction (`DecodeState::hint_heard_dt`).
+- The callsign hints fix bits 64 and 65 to the station's "/P" state. The list round's frames use the sender's "/P" state.
+- Time check `kHintMaxTimeMove` = 0.5 s (Rob's choice, 2026-11-29). It covers the callsign hints, the answered-station hints and the list round. It applies only when the decoded sender is a heard station with a known time. Plain decodes are never checked.
+- Drift direction, checked in two places:
+  - JS8Call Plus `JS8_Mode\Detector.cpp` line 118 places the audio by the drifted clock.
+  - `src\engine\clock_math.hpp` `suggested_drift_ms` sets the new drift to the old one minus the observed offset.
+  - So a frame's time moves +1 s for each +1,000 ms of drift.
+- `tools\wav_decode_test.cpp`: `--hint-heard CALL[@dt]`, and "/P" is kept. `tools\callsign_hints_test.cpp`: checks for the "/P" flags, the stored times, the drift, and the check itself (a sender expected 2 s off: 9 of 16 decoded, the same as without hints; on time: 14 of 16).
+
+**Live clips** (1,223 periods). Control `e63f511`. Heard lists as live, each station with its last live time (`scorecard\live\tn_out\senders_dt.txt`).
+
+| Version | Mode | Frames | Lost | Gained |
+|---|---|---|---:|---:|
+| Callsign fix only | Normal | 4,120 → 4,122 | 1 (wrong) | 3 |
+| Callsign fix and time check | Normal | 4,120 → 4,119 | 4 (3 real, 1 wrong) | 3 |
+| Callsign fix and time check | Deep | 4,210 → 4,208 | 4 (3 real, 1 wrong) | 2 |
+
+- **Wrong frame removed by the callsign fix:** `KD2UWR/P: YF7JYE/P HEARTBEAT SNR -24`, -32 dB, 26 Nov 21:35:15. It is in no live log, and KD2UWR was heard without "/P".
+- **Real frames lost to the time check** (all three were decoded live):
+  - `KK7BEE: KN6NW HEARTBEAT SNR -03` (-0.27 s, expected +0.25 s) and `NT5DF: KN6NW HEARTBEAT SNR -10` (-0.33 s, expected +0.24 s), both 24 Nov 14:53:00.
+  - In that period every station live moved about -0.6 s together (WB7TSQ too), so the move was at the receiving side, not at the senders.
+  - `N9XGJ: KA7APL HEARTBEAT SNR -07` (+0.41 s, expected +0.91 s): it moved alone. The other four stations in that period were within 0.03 s of their times.
+- **Gained:**
+  - `WD4U: WA9TDD HEARTBEAT SNR -16` (-13 dB, decoded live by ours).
+  - `KE8SNO: KB1CAD HEARTBEAT SNR +05` (-14 dB) and, in Normal only, `KQ4DRG: KG4UHM HEARTBEAT SNR -15` (-25 dB). Neither is in the live log.
+  - The cause of the gains was not checked.
+- **The known wrong frames:**
+  - The user's `VA3OSO/P` moved -3.69 s from his time.
+  - The live log's two (section 18 era, build `d049bdf`): `WD4U: B74YI HEARTBEAT SNR +28` at +2.49 s against WD4U's +0.26 s (2.23 s), and `W0WLY: RK1TZK/P HEARTBEAT SNR +29` at -2.97 s against +0.26 s (3.23 s).
+  - The time check stops all three. The fourth, `KD2UWR/P`, is stopped by the callsign fix. Those two live periods are not among the saved clips, so they were checked by time only, not decoded again.
+- **Made-up heard list** (each real sender copied with a Q prefix, with its time; Deep):
+  - `e63f511`: 1 wrong frame, `QQ4TGD: 081OKZ SNR?` at +0.79 s against +0.21 s. The time check stops it.
+  - New build: 1 wrong frame, `QB4KGB: VZ5LYW YES` at +0.76 s against +0.56 s. It is inside 0.5 s, and `e63f511` did not make it.
+  - Both sit on a real station's signal whose callsign differs from the made-up one only in the first letter.
+- **Noise only** (1,600 files, every speed, Deep, own N0OWN and 16 made-up stations): 0 wrong frames with times and without.
+- **Processor time** (`clip_cpu_multi.py`, one run each): Normal 502.6 → 505.8 s (+0.6%), Deep 1,004.5 → 1,010.8 s (+0.6%).
+- **Other checks:**
+  - Fixtures: same 36 frames, CI compare check passes (36 of 36, 8 of 8 extras).
+  - 19 tests pass.
+  - The 48 lab sets were not run: `.real_dec.py` passes no hints, and every changed line is behind a heard list or an own callsign.
+
+**Tried, not kept: a same-period shift.** The idea: move the check by the median move of the heard stations decoded without a hint in the same period, to cover a receiving-side move like 24 Nov 14:53. It failed for two reasons:
+- In 24 Nov 14:53 no heard station decoded without a hint offline before the hint tries, so there was nothing to measure the shift from. Both frames were still lost.
+- In 26 Nov 00:17 one station (WB5BNV) moved 1.46 s on its own. That one station set the shift and pushed out a good frame (`WB7TSQ: K9EAJ HEARTBEAT SNR +05`, 0.06 s from its time).
+- It saved N9XGJ by 0.03 s.
+
+**JS8Call Plus** (`E:\new-w3bguru-websites\js8call-plus`):
+- The same change went onto its `vendor\js8core-plus` copy of `149b046`, without the list round, which `149b046` does not have.
+- `JS8_Mode\JS8.cpp` sets `drift_ms_at_capture` from `DriftingDateTime::drift()` for each decode and passes it to `note`.
+- Built for Windows with `E:\new-w3bguru-websites\js8call-plus-build\build.ps1 -Step build`: 54 s, no new warnings. The program was not started and not tested on air.
+
+**Changed to 1 s (Rob, 2026-11-29).** The 3 real frames lost at 0.5 s had moved 0.50 to 0.57 s. Real station moves over 1 s were 37 of 19,356 (0.19%); over 0.5 s, 99 (0.51%). The known wrong frames were 2.2 s to 3.7 s off.
+
+| `kHintMaxTimeMove` 1.0 s, against `e63f511` | Frames | Real lost | Wrong removed | Gained |
+|---|---|---:|---:|---:|
+| Normal | 4,120 → 4,122 | 0 | 1 | 3 |
+| Deep | 4,210 → 4,211 | 0 | 1 | 2 |
+
+- Lost and gained are the same frames as the callsign fix alone: the wrong `KD2UWR/P: YF7JYE/P` removed; `WD4U: WA9TDD`, `KE8SNO: KB1CAD` and (Normal) `KQ4DRG: KG4UHM` gained.
+- All 4 known wrong hint frames are still stopped.
+- Made-up heard list, Deep: 2 wrong frames, against 1 for `e63f511` and 1 at 0.5 s.
+  - `QQ4TGD: 081OKZ SNR?` (0.58 s off its station) now passes.
+  - `QB4KGB: VZ5LYW YES` (0.20 s off) passed at 0.5 s too.
+- How much junk the check catches, if junk landed anywhere in the time range with equal chance (not measured): about 60% at Normal and 72% at Fast, against 80% and 86% at 0.5 s.
+- 19 tests pass. Fixtures pass (36 of 36). Processor time was not measured again: only the limit changed.
+- JS8Call Plus rebuilt with 1.0 s in its vendor copy: 62 s. The warnings were all in files not changed here (`FrequencyLineEdit.cpp`, `Configuration.cpp`). Not started.
+
+### Heard stroked callsigns guessed exactly as heard (Rob, 2026-11-29)
+
+**Rob's rule.** A heard callsign is guessed only exactly as heard, with any stroke it carried ("VA3OSO/QRP heard can be guessed at as VA3OSO/QRP"). A guess never adds, drops or changes a stroke.
+
+**What was missing.** Stroked callsigns other than "/P" (such as `N3VDY/QRP`, `VK4/KD6XU`) were never guessed. In a directed frame such a caller's slot holds the placeholder `<....>` (`varicode_frames.cpp` line 383). The full text travels as 50-bit text (`pack_alphanumeric50`) in a heartbeat or CQ frame (type 0) or an identity frame (type 1). `CallsignHints::note` skipped them.
+
+**Built:**
+- `CallsignHints::note` keeps the 50-bit text of a stroked callsign from type 0 and type 1 frames, with its time (less drift), in its own list of up to 16. Type 2 frames carry the to-call, so they are not kept. `fill` hands them over as `DecodeState::hint_heard_texts` and `hint_heard_text_dt`.
+- `build_hints` adds one hint per heard stroked callsign: type bits 0 and 1 fixed at 0 (bit 2 free, so heartbeat/CQ or identity), the 50 text bits exactly as heard, data flag clear, first-frame flag set.
+- The 1 s time check covers these frames too (`sender_time_ok`, by the 50-bit text).
+- The number-field rule in `keeps_hint` now applies to directed frames only.
+- `tools\wav_decode_test.cpp --hint-heard` takes stroked callsigns. `tools\callsign_hints_test.cpp`: storing (types 0 and 1 kept, type 2 not, text exactly as received, time kept) and decoding (a weak `N3VDY/QRP` heartbeat: 8 of 16 without hints, 14 of 16 with its text hint, 8 when expected 2 s off, 0 wrong frames).
+
+**Results**, against the 1 s build:
+
+| Check | Result |
+|---|---|
+| Live clips, 1,223 periods, Normal | 4,122 → 4,122 frames |
+| Live clips, Deep | 4,211 → 4,211 frames |
+| Periods with a stroked heard callsign | 20 of 1,223 |
+| Made-up heard list, Deep | the same 2 wrong frames as the 1 s build |
+| 16 made-up stroked callsigns heard every period, Deep | 0 wrong of 4,124 frames |
+| Noise only, 1,600 files, 16 made-up stroked callsigns | 0 wrong, with times and without |
+| Processor time, real heard lists, Normal | 489.3 → 490.8 s (+0.3%) |
+| Processor time, 16 stroked callsigns every period, Normal | 360.6 → 518.6 s (+43.8%) |
+| Processor time, 16 stroked callsigns every period, Deep | 697.1 → 973.3 s (+39.6%) |
+| Tests | 19 pass; fixtures 36 of 36 |
+
+- Stroked callsigns in the live log (two overlapping logs): `KG4UHM/6` 528 rows, `VK4/KD6XU` 122, `N3VDY/QRP` 84, `OZ/DK4NX` 48, `N3CHX/P1` 22, `KJ4MZ/P2` 16.
+- The worst case (16 stroked stations heard in the last 10 minutes) is far from the live lists, where few periods have even one.
+
+**JS8Call Plus.** The same change went onto `vendor\js8core-plus` (`decoder_state.hpp`, `callsign_hints.hpp` copied; three edits to `legacy_decoder.cpp`). Built with `build.ps1 -Step build`: 38 s, no warnings. Not started.
+
+**Found, not changed.** `CallsignHints::note` takes the plain callsign of a type 2 frame (CompoundDirected) as a heard sender, but that slot holds the to-station. This was there before these changes.
+
 ## Sources
 
 | ID | Source | How far I checked it |
@@ -3533,4 +3678,6 @@ Where the round's time went (timing copy `scorecard\live\patch_rsprof.py`, `rs_p
 | S173 | Phase-matched reading, 2026-11-28: build on `baf982b` (diff `scorecard\live\phase_round.patch`, source taken out again); JS8Core `2d18cac` `src/decoder/soft_likelihoods.cpp` read with `git show` (idea only, not run); test machine `js8live` (stopped after) with `/src/ours_ph`, `/tmp/b_ours_ph`, no-limit copy `/tmp/b_ours_phu`, tracing copy `/tmp/b_ours_phd` (`scorecard\live\patch_phdiag.py`: `PH` lines, `PHV` reading-alone check, `PLV` power score on the same attempts, `PHT` phase wander on accepted frames); `scorecard\live\clip_ab.py`, `ab_diff.py`, `clip_trace.py`, `pht_sum.py`; results `scorecard\live\tn_out\ph_normal.jsonl`, `ph2_normal.jsonl`, `phv_normal.jsonl`, `phv2_normal.jsonl`, `plv_normal.jsonl`, `ph_trace.txt`, `ph2_trace.txt`, `pht_trace.txt`, `pht2_trace.txt`; gained frame looked up with `wm_check.py` on the VPS `live.jsonl` | Run and counted |
 | S174 | Live misses and unheard frames, 2026-11-29: VPS `results/live.jsonl` (00:32 UTC 29 Nov copy), 204 new clips and the feed-correction log lines in `scorecard\live\newclips2\`; test machine `js8live` (stopped after) with `/tmp/b_ours_d049bdf` (live build), `/tmp/b_ours_wm` (`baf982b`), window copy `/tmp/b_w_baf` (`patch_flen.py`), diagnostic copy `/tmp/b_d_baf` (`patch_diag2.py`), profile copy `/tmp/b_p_baf` (with `nodecode-2026-11-26\patch_prof.py`), raw copy `/tmp/b_r_baf` (with `patch_raw.py`), `/tmp/unpack`; scripts `scorecard\live\sort_new.py`, `sort_show.py`, `nobody_new.py`, `nobody_sum.py`, `nobody_try.py`, `nobody_trysum.py`, `nobody_raw.py`; results `scorecard\live\tn_out\sort_new.jsonl`, `nobody_new.jsonl`, `nobody_try.jsonl`, `nobody_raw.txt`; search summaries: US patent 7,990,874, arXiv 1111.3163, arXiv 1912.02223, Debian sources `wsjtx 2.6.1 lib/ft8_decode.f90` | Run and counted; papers not read in full |
 | S175 | Neighbour re-subtraction, 2026-11-29: `src\decoder\legacy_decoder.cpp` on `baf982b` (uncommitted); test machine `js8live` (stopped after) with `/tmp/b_ours_wm` (`baf982b`), first version `/tmp/b_ours_rsd` (`scorecard\live\patch_rsdiag.py`), second version `/tmp/b_ours_rs`, third version `/tmp/b_ours_rs3`, timing copy of the second version `/tmp/b_ours_rsprof` (`patch_rsprof.py`, `rs_prof.py`); scripts `scorecard\live\clip_ab.py`, `ab_diff.py`, `gain_check.py`, `clip_cpu.py`, `rs_why.py`, `scorecard\.real_dec.py`, `.real_count.py`, `tools\reference\compare_wav_results.py`; results `scorecard\live\tn_out\rs_normal.jsonl`, `rs_t99.jsonl`, `rs_l99.jsonl`, `rs2_normal.jsonl`, `rs2_deep.jsonl`, `rs2_fake.jsonl`, `rs3_normal.jsonl`, `rs3_deep.jsonl`, `rs3_fake.jsonl`, `scorecard\real_out\*.rs3.tsv`, `*.t_wm.tsv`, `*.t_rs.tsv`, `*.t_rs3.tsv`; search summaries: US patents 8,737,550 and 8,422,955 | Run and counted; patents not read in full |
+| S176 | Deep's parts, 2026-11-29: Debian sources `wsjtx 2.6.1 lib/ft8_decode.f90` and https://www.asahi-net.or.jp/~vj5y-tkur/ft8/wsjtx_31improved_article_en.html (read by a fetch helper, its summary used); test machine `js8live` (stopped after) with `/tmp/b_ours_rs3` (`e63f511`), switchable copy `/tmp/b_ours_dp` (`scorecard\live\patch_deepparts.py`), wrappers `/tmp/dp/on0.sh` to `on6.sh`; scripts `scorecard\live\clip_ab.py` (`RESUME`), `ab_diff.py`, `deep_targets.py`, `deep_unheard.py`, `clip_cpu_multi.py`; results `scorecard\live\tn_out\dp_parts.jsonl` | Run and counted; article not read by me in full |
+| S177 | Hint callsign fix (a callsign heard cannot be guessed as a different callsign) and time check, 2026-11-29: user report screenshot from JS8Call Plus 1.0.1 (Rob); code read: `src\engine\callsign_hints.hpp`, `src\protocol\varicode_frames.cpp`, `varicode_callsign.cpp`, `src\engine\clock_math.hpp`, JS8Call Plus `JS8_Mode\Detector.cpp`, `JS8_Main\DriftingDateTime.h`, `JS8_Mainwindow\processDecodeEvent.cpp`, `JS8_Mode\JS8.cpp`; test machine `js8live` (stopped after) with `/tmp/b_ours_rs3` (`e63f511`), `/tmp/b_ht` (this change), `/tmp/b_ht2` (with the same-period shift), debug copy `/tmp/b_dbg` (`scorecard\live\patch_htdbg.py`); scripts `scorecard\live\make_senders_dt.py`, `clip_ab.py` (`HEARD_DT=1`), `ht_check.py`, `fake_check.py`, `noise_hint.py`, `clip_cpu_multi.py`, `patch_hinttest.py`, `tools\reference\compare_wav_results.py`; results `scorecard\live\tn_out\ht_normal.jsonl`, `ht_deep.jsonl`, `htp_normal.jsonl`, `ht2_normal.jsonl`, `ht2_deep.jsonl`, `fk_old.jsonl`, `fk_new.jsonl`, 1 s build `/tmp/b_h1`: `h1_normal.jsonl`, `h1_deep.jsonl`, `fk_h1.jsonl`, heard lists `senders_dt.txt`, `senders_fake2_dt.txt`; stroked-callsign build `/tmp/b_sc` (code read: `varicode_frames.cpp` line 383, `pack_alphanumeric50`, `pack_compound_frame`; `scorecard\live\patch_hinttest2.py`, `noise_hint.py` with `STROKED=1`): `sc_normal.jsonl`, `sc_deep.jsonl`, `fk_sc.jsonl`, `st_sc.jsonl`, heard list `senders_stroke16.txt` | Run and counted |
 | S163 | PR #10 second review, 2026-11-27/28: punk-kaos's comment https://github.com/JS8Call-improved/JS8Core/pull/10#issuecomment-7229719110 (read through the GitHub API, 22:54 UTC); upstream `c4c6f53` (`git archive`); branch `spread-reading` worktree `scorecard\pr5-spread`; test machine `js8rv2` (Ubuntu 24.04, removed after) with builds `c4up` (upstream), `rv2` (retry last, old OSD limits, plus `patch_osdlog.py`), `rv3` (final, measured), `rv4` (final code with the smaller diff, compared with `rv3` by `cmp`); scripts, logs and summaries in `scorecard\pr5-review2-2026-11-27\` (`chain1.out`, `chain2.out`, `calib1.txt`, `check4.out`, `ci3.out`, `ci_rest.out`, `count*.txt`, `sum*.txt`, `gl*.txt`, `fade2.txt`, `cpusum2.txt`); 48 real-traffic sets and fading/noise sets in `scorecard\` as in [S152] and [S155] | Run and checked |

@@ -33,6 +33,15 @@ std::string directed_frame(std::string const& from, std::string const& to) {
   return varicode::pack72bits(value, 0);
 }
 
+// The same with the "/P" flag on the from callsign (extra byte bit 7).
+std::string directed_frame_portable(std::string const& from, std::string const& to) {
+  std::uint64_t const value =
+      (std::uint64_t{3} << 61) |
+      (std::uint64_t{varicode::pack_callsign(from, nullptr)} << 33) |
+      (std::uint64_t{varicode::pack_callsign(to, nullptr)} << 5) | 31u;
+  return varicode::pack72bits(value, 0x80);
+}
+
 struct Signal {
   std::string frame;
   double frequency;
@@ -56,7 +65,10 @@ class Noise {
 // without and once with hints. Returns the decoded frame texts of each run.
 std::pair<std::set<std::string>, std::set<std::string>> decode_both(
     std::vector<Signal> const& signals, double snr, unsigned seed,
-    std::uint32_t own, std::vector<std::uint32_t> const& heard) {
+    std::uint32_t own, std::vector<std::uint32_t> const& heard,
+    std::vector<float> const& heard_dt = {},
+    std::vector<std::uint64_t> const& texts = {},
+    std::vector<float> const& text_dt = {}) {
   Noise noise(seed);
   std::vector<double> mix(15 * kRate);
   for (auto& v : mix) v = noise();
@@ -99,6 +111,9 @@ std::pair<std::set<std::string>, std::set<std::string>> decode_both(
   auto const plain = run();
   state.hint_own_call = own;
   state.hint_heard_calls = heard;
+  state.hint_heard_dt = heard_dt;
+  state.hint_heard_texts = texts;
+  state.hint_heard_text_dt = text_dt;
   auto const hinted = run();
   return {plain, hinted};
 }
@@ -112,10 +127,11 @@ int test_heard_list() {
       std::printf("FAIL: %s\n", what);
     }
   };
-  auto decoded = [](std::string frame, int type) {
+  auto decoded = [](std::string frame, int type, float xdt = 0.0f) {
     events::Decoded d;
     d.data = std::move(frame);
     d.type = type;
+    d.xdt = xdt;
     return d;
   };
   auto packed = [](char const* call) { return varicode::pack_callsign(call, nullptr); };
@@ -160,6 +176,49 @@ int test_heard_list() {
   }
   hints.fill(task, t0 + std::chrono::minutes(2));
   check(task.hint_heard_calls.size() == CallsignHints::kMaxHeard, "at most kMaxHeard stations");
+
+  // "/P" flags and times (hint time check).
+  CallsignHints timed;
+  timed.set_own("N0OWN/P");
+  timed.note(decoded(directed_frame_portable("W2XYZ", "N0OWN"), 3, 0.30f), t0, 1000);
+  timed.note(decoded(varicode::pack_compound_frame("K1ABC/P", 0, 0, 0), 3, -0.10f), t0, 0);
+  timed.note(decoded(directed_frame("G4DEF", "N0OWN"), 3, 0.20f), t0, 0);
+  DecodeState later;
+  later.drift_ms_at_capture = 500;
+  timed.fill(later, t0);
+  check(later.hint_own_call == (packed("N0OWN") | kHintPortable), "own /P flag kept");
+  check(later.hint_heard_calls.size() == 3 && later.hint_heard_dt.size() == 3,
+        "times passed with the stations");
+  if (later.hint_heard_calls.size() == 3 && later.hint_heard_dt.size() == 3) {
+    check(later.hint_heard_calls[0] == packed("G4DEF"), "station without /P has no flag");
+    check(later.hint_heard_calls[1] == (packed("K1ABC") | kHintPortable), "heartbeat /P flag kept");
+    check(later.hint_heard_calls[2] == (packed("W2XYZ") | kHintPortable), "directed /P flag kept");
+    // 0.30 s heard at a 1,000 ms correction, now 500 ms: expected at -0.20 s.
+    check(std::abs(later.hint_heard_dt[2] - (-0.20f)) < 1e-4f, "time follows the clock correction");
+    check(std::abs(later.hint_heard_dt[1] - 0.40f) < 1e-4f, "time heard with no correction");
+  }
+  timed.note(decoded(directed_frame("W2XYZ", "K1ABC"), 3, 0.10f), t0, 0);
+  timed.fill(later, t0);
+  check(later.hint_heard_calls.size() == 3 && later.hint_heard_calls[0] == packed("W2XYZ"),
+        "same station without /P replaces the /P entry");
+
+  // Stroked callsigns other than /P: kept as the 50-bit text received, only
+  // from heartbeat/CQ (type 0) and identity (type 1) frames.
+  CallsignHints stroked;
+  stroked.note(decoded(varicode::pack_compound_frame("N3VDY/QRP", 0, 0, 0), 3, 0.40f), t0, 0);
+  stroked.note(decoded(varicode::pack_compound_frame("VK4/KD6XU", 1, 0, 0), 3, 0.10f), t0, 0);
+  stroked.note(decoded(varicode::pack_compound_frame("OZ/DK4NX", 2, 0, 0), 3, 0.10f), t0, 0);
+  DecodeState texts_task;
+  stroked.fill(texts_task, t0);
+  check(texts_task.hint_heard_calls.empty(), "stroked callsigns are not plain heard calls");
+  check(texts_task.hint_heard_texts.size() == 2 && texts_task.hint_heard_text_dt.size() == 2,
+        "stroked callsigns from type 0 and 1 kept, type 2 (to-call) not");
+  if (texts_task.hint_heard_texts.size() == 2) {
+    check(texts_task.hint_heard_texts[0] == varicode::pack_alphanumeric50("VK4/KD6XU") &&
+              texts_task.hint_heard_texts[1] == varicode::pack_alphanumeric50("N3VDY/QRP"),
+          "stroked callsign kept exactly as received, newest first");
+    check(std::abs(texts_task.hint_heard_text_dt[1] - 0.40f) < 1e-4f, "stroked callsign time kept");
+  }
   return failures;
 }
 
@@ -199,9 +258,53 @@ int main() {
     }
   }
 
+  // Hint time check: with W2XYZ expected 2 s away from where it sends
+  // (+0.2 s), no hint result from W2XYZ is kept; plain decodes stay.
+  int far_hits = 0;
+  int far_plain_hits = 0;
+  int near_hits = 0;
+  std::vector<float> far_dt(heard.size(), 0.2f);
+  std::vector<float> near_dt(heard.size(), 0.2f);
+  far_dt[1] = 2.2f;
+  for (double snr : {-20.0, -21.0}) {
+    for (unsigned seed = 1; seed <= 8; ++seed) {
+      std::vector<Signal> const signals = {{directed_frame("W2XYZ", "N0OWN"), 900.0}};
+      auto const [plain_far, hinted_far] = decode_both(signals, snr, seed, own, heard, far_dt);
+      far_plain_hits += static_cast<int>(plain_far.count(signals[0].frame));
+      far_hits += static_cast<int>(hinted_far.count(signals[0].frame));
+      auto const [plain_near, hinted_near] = decode_both(signals, snr, seed, own, heard, near_dt);
+      near_hits += static_cast<int>(hinted_near.count(signals[0].frame));
+    }
+  }
+
+  // Heard stroked callsign: a weak heartbeat from N3VDY/QRP decodes more
+  // often with its text hint, an unknown stroked station's heartbeat gives no
+  // wrong frame, and with N3VDY/QRP expected 2 s off no hint result is kept.
+  std::vector<std::uint64_t> const texts = {varicode::pack_alphanumeric50("N3VDY/QRP")};
+  int text_plain = 0;
+  int text_hinted = 0;
+  int text_far = 0;
+  int text_wrong = 0;
+  for (double snr : {-20.0, -21.0}) {
+    for (unsigned seed = 1; seed <= 8; ++seed) {
+      std::vector<Signal> const signals = {
+          {varicode::pack_compound_frame("N3VDY/QRP", 0, 0, 0), 900.0},
+          {varicode::pack_compound_frame("VE3/K1ZZZ", 0, 0, 0), 1700.0},
+      };
+      auto const [plain, hinted] = decode_both(signals, snr, seed, own, heard, {}, texts, {0.2f});
+      text_plain += static_cast<int>(plain.count(signals[0].frame));
+      text_hinted += static_cast<int>(hinted.count(signals[0].frame));
+      for (auto const& text : hinted) {
+        if (text != signals[0].frame && text != signals[1].frame) ++text_wrong;
+      }
+      auto const [plain_far, hinted_far] = decode_both(signals, snr, seed, own, heard, {}, texts, {2.2f});
+      text_far += static_cast<int>(hinted_far.count(signals[0].frame));
+    }
+  }
+
   int noise_decodes = 0;
   for (unsigned seed = 100; seed < 106; ++seed) {
-    auto const [plain, hinted] = decode_both({}, 0.0, seed, own, heard);
+    auto const [plain, hinted] = decode_both({}, 0.0, seed, own, heard, {}, texts, {0.2f});
     noise_decodes += static_cast<int>(hinted.size());
   }
 
@@ -209,8 +312,13 @@ int main() {
               plain_hits, hinted_hits, trials);
   std::printf("wrong frames with hints: %d; frames lost with hints: %d; noise decodes: %d\n",
               wrong, lost, noise_decodes);
+  std::printf("time check: sender expected 2 s off %d (plain %d), expected on time %d, of %d\n",
+              far_hits, far_plain_hits, near_hits, trials);
+  std::printf("stroked call heartbeat: %d without hints, %d with its text hint, %d expected 2 s off, "
+              "wrong %d, of %d\n", text_plain, text_hinted, text_far, text_wrong, trials);
   bool const ok = list_failures == 0 && hinted_hits > plain_hits && wrong == 0 && lost == 0 &&
-                  noise_decodes == 0;
+                  noise_decodes == 0 && far_hits == far_plain_hits && near_hits > far_hits &&
+                  text_hinted > text_plain && text_far == text_plain && text_wrong == 0;
   std::printf("%s\n", ok ? "PASS" : "FAIL");
   return ok ? 0 : 1;
 }
