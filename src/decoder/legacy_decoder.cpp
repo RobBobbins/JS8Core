@@ -254,6 +254,28 @@ constexpr int kLocalNoiseReach = 1;
 constexpr double kToneNoiseSpread = 2.5;
 constexpr int kToneNoiseTries = 4;
 
+// Neighbour re-subtraction (2026-11-29). The passes subtract each decoded
+// frame with a smoothing window of kFilterSymbols symbols, which averages out
+// noise but follows a fading signal slowly; what a strong fading signal leaves
+// behind can hide a weak frame next to it. In every sort of the live misses
+// the largest group decoded with a window of kFilterLength samples instead
+// (research note, sections 15 and 19). Most of those frames show too few sync
+// tones next to the strong frame's leftover to be a candidate at all. So after
+// the passes every subtraction of a frame at kResubtractMinSnr or stronger is
+// put back and done again, in the same order, with the kFilterLength window
+// (a weaker frame leaves too little behind; on the live clips of 2026-11-29,
+// 123 of the round's 129 frames sat next to a frame at -10 dB or stronger,
+// and 1,632 of 4,054 subtracted frames were that strong). Candidates are
+// searched for again, and those within kResubtractTones tone steps of such a
+// frame (their tones overlap) are decoded, strongest first, at most
+// kResubtractTries per period and speed, with no further subtraction. The
+// audio is restored afterwards. Not at Turbo, whose window is kFilterLength
+// already.
+constexpr int kResubtractTones = 8;
+constexpr int kResubtractTries = 50;
+constexpr float kResubtractSkipSeconds = 0.1f;
+constexpr float kResubtractMinSnr = -10.0f;
+
 // Whole-message matching for heartbeat replies (2026-11-28), WSJT-X a7
 // style. After the hint round, each candidate that failed with at least
 // kListMinSync of its 21 sync tones matching is scored against every frame
@@ -398,7 +420,8 @@ class ChannelDecoder {
   void initialize();
   void build_window();
   void build_sync_waveforms();
-  void build_subtraction_filter();
+  void build_subtraction_filter(int length,
+                                std::array<std::complex<float>, Mode::nmax>& filter);
 
   // --- Signal conditioning --------------------------------------------------
 
@@ -466,8 +489,25 @@ class ChannelDecoder {
 
   std::vector<std::complex<float>> make_reference(std::array<int, kChannelSymbols> const& tones,
                                                   float frequency);
+  // Subtracts the reference, its strength and phase smoothed by filter; when
+  // record is set, it receives the amount subtracted from each sample.
   void subtract_reference(std::vector<std::complex<float>> const& reference,
-                          float offset);
+                          float offset,
+                          std::array<std::complex<float>, Mode::nmax> const& filter,
+                          std::vector<float>* record);
+
+  // Frames subtracted in this period, for the neighbour re-subtraction (see
+  // kResubtractTones): where, the tones, and the amount taken from each sample
+  // from start on, and its level (dB, as reported).
+  struct Subtracted {
+    float frequency;
+    float offset;
+    std::array<int, kChannelSymbols> tones;
+    std::size_t start;
+    std::vector<float> amount;
+    float snr = -99.0f;
+  };
+  std::vector<Subtracted> subtracted_;
 
   // --- Callsign hints -------------------------------------------------------
 
@@ -541,6 +581,8 @@ class ChannelDecoder {
       sync_waveforms_{};
   alignas(64) std::array<std::complex<float>, Mode::downsample_sps> symbol_fft_{};
   alignas(64) std::array<std::complex<float>, Mode::nmax> subtract_filter_{};
+  // kFilterLength window, for the neighbour re-subtraction.
+  alignas(64) std::array<std::complex<float>, Mode::nmax> short_filter_{};
   alignas(64) std::array<std::complex<float>, Mode::nmax> subtract_work_{};
   alignas(64) std::array<std::complex<float>, Mode::ds_fft_span / 2 + 1> baseband_spectrum_{};
   alignas(64) std::array<std::complex<float>, Mode::fft_span / 2 + 1> spectrum_{};
@@ -593,7 +635,8 @@ void ChannelDecoder<Mode>::initialize() {
   baseband_input_.assign(Mode::ds_fft_span, 0.0f);
   build_window();
   build_sync_waveforms();
-  build_subtraction_filter();
+  build_subtraction_filter(Mode::filter_length, subtract_filter_);
+  build_subtraction_filter(kFilterLength, short_filter_);
 }
 
 template <typename Mode>
@@ -636,33 +679,34 @@ void ChannelDecoder<Mode>::build_sync_waveforms() {
 }
 
 template <typename Mode>
-void ChannelDecoder<Mode>::build_subtraction_filter() {
-  constexpr int radius = Mode::filter_length / 2;
+void ChannelDecoder<Mode>::build_subtraction_filter(
+    int length, std::array<std::complex<float>, Mode::nmax>& filter) {
+  int const radius = length / 2;
   const float pi = 4.0f * std::atan(1.0f);
 
   // A periodic FFT filter is indexed by signed time delay modulo N. Lags
   // below zero belong at the *end* of the N-point array, not after the
   // positive taps. Otherwise the filter has a spurious ~700-sample delay,
   // which ruins phase-aware subtraction of overlapping signals.
-  subtract_filter_.fill(kZero);
+  filter.fill(kZero);
   float tap_sum = 0.0f;
   for (int lag = -radius; lag <= radius; ++lag) {
-    const float amplitude = std::cos(pi * lag / Mode::filter_length);
+    const float amplitude = std::cos(pi * lag / static_cast<float>(length));
     const float weight = amplitude * amplitude;
     tap_sum += weight;
     const auto sample = static_cast<std::size_t>(
         lag < 0 ? Mode::nmax + lag : lag);
-    subtract_filter_[sample] = {weight, 0.0f};
+    filter[sample] = {weight, 0.0f};
   }
-  for (auto& tap : subtract_filter_) {
+  for (auto& tap : filter) {
     tap *= (1.0f / tap_sum);
   }
 
   // Pair a pre-normalized frequency response with an unscaled inverse FFT.
   pocketfft::c2c<float>(shape_t{static_cast<std::size_t>(Mode::nmax)},
                         stride_t{kComplexStride}, stride_t{kComplexStride},
-                        shape_t{0}, true, subtract_filter_.data(),
-                        subtract_filter_.data(), 1.0f / Mode::nmax, 1);
+                        shape_t{0}, true, filter.data(),
+                        filter.data(), 1.0f / Mode::nmax, 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -1464,7 +1508,14 @@ std::optional<Frame> ChannelDecoder<Mode>::attempt_decode(
     std::array<int, kChannelSymbols> tones{};
     legacy_encode(type, kCostas, text.data(), tones.data());
 
-    if (subtract) subtract_reference(make_reference(tones, frequency), refined_offset);
+    if (subtract) {
+      Subtracted done{frequency, refined_offset, tones, 0, {}};
+      subtract_reference(make_reference(tones, frequency), refined_offset, subtract_filter_,
+                         &done.amount);
+      int const start = static_cast<int>(refined_offset * 12000.0f);
+      done.start = start > 0 ? static_cast<std::size_t>(start) : 0;
+      subtracted_.push_back(std::move(done));
+    }
 
     float signal_power = 0.0f;
     for (std::size_t i = 0; i < tones.size(); ++i) {
@@ -1476,6 +1527,11 @@ std::optional<Frame> ChannelDecoder<Mode>::attempt_decode(
     snr = std::max(10.0f * std::log10(std::max(signal_power / linear_base - 1.0f,
                                                1.259e-10f)) - 32.0f,
                    -60.0f);
+    if (subtract) {
+      // Only a frame strong enough for the re-subtraction keeps its amounts.
+      subtracted_.back().snr = snr;
+      if (snr < kResubtractMinSnr) subtracted_.back().amount = {};
+    }
 
     return Frame{type, text};
   };
@@ -2078,7 +2134,8 @@ std::vector<std::complex<float>> ChannelDecoder<Mode>::make_reference(
 
 template <typename Mode>
 void ChannelDecoder<Mode>::subtract_reference(
-    std::vector<std::complex<float>> const& reference, float offset) {
+    std::vector<std::complex<float>> const& reference, float offset,
+    std::array<std::complex<float>, Mode::nmax> const& filter, std::vector<float>* record) {
   int const start = static_cast<int>(offset * 12000.0f);
   std::size_t const reference_start =
       start < 0 ? static_cast<std::size_t>(-start) : 0;
@@ -2101,7 +2158,7 @@ void ChannelDecoder<Mode>::subtract_reference(
                         subtract_work_.data(), 1.0f, 1);
 
   for (std::size_t i = 0; i < subtract_work_.size(); ++i) {
-    subtract_work_[i] *= subtract_filter_[i];
+    subtract_work_[i] *= filter[i];
   }
 
   // The frequency-domain subtraction filter is already normalized by
@@ -2113,9 +2170,11 @@ void ChannelDecoder<Mode>::subtract_reference(
                         shape_t{0}, false, subtract_work_.data(),
                         subtract_work_.data(), 1.0f, 1);
 
+  if (record) record->resize(count);
   for (std::size_t i = 0; i < count; ++i) {
-    samples_[signal_start + i] -=
-        2.0f * std::real(subtract_work_[i] * reference[reference_start + i]);
+    float const amount = 2.0f * std::real(subtract_work_[i] * reference[reference_start + i]);
+    samples_[signal_start + i] -= amount;
+    if (record) (*record)[i] = amount;
   }
 }
 
@@ -2156,6 +2215,7 @@ std::size_t ChannelDecoder<Mode>::operator()(dec_data const& data, int position,
 
   Frame::Map decoded;
   reported_.clear();
+  subtracted_.clear();
   answered_hints_.clear();
   answered_calls_.clear();
   answered_only_ = false;
@@ -2274,6 +2334,83 @@ std::size_t ChannelDecoder<Mode>::operator()(dec_data const& data, int position,
     }
   }
   leftover_pass_ = false;
+
+  // Re-subtraction round (see kResubtractTones): every subtraction of a frame
+  // at kResubtractMinSnr or stronger is put back and done again, in the same
+  // order, with the shorter window; then the candidates next to such a frame
+  // are searched for again and decoded, without further subtraction. A
+  // candidate on a reported frame (within kLastTryNearHz and
+  // kResubtractSkipSeconds) is skipped. The audio is put back afterwards, so
+  // the rounds below see what the passes left.
+  auto const strong = [](Subtracted const& done) { return done.snr >= kResubtractMinSnr; };
+  if (Mode::filter_length != kFilterLength &&
+      std::any_of(subtracted_.begin(), subtracted_.end(), strong)) {
+    float const reach = kResubtractTones * 12000.0f / Mode::nsps;
+    std::vector<float> const passes_left(samples_.begin(), samples_.end());
+    for (auto const& done : subtracted_) {
+      if (!strong(done)) continue;
+      for (std::size_t i = 0; i < done.amount.size(); ++i) {
+        samples_[done.start + i] += done.amount[i];
+      }
+    }
+    for (auto const& done : subtracted_) {
+      if (!strong(done)) continue;
+      subtract_reference(make_reference(done.tones, done.frequency), done.offset, short_filter_,
+                         nullptr);
+    }
+
+    auto candidates = find_candidates(data.params.nfa, data.params.nfb);
+    std::sort(candidates.begin(), candidates.end(),
+              [](Candidate const& a, Candidate const& b) { return a.score > b.score; });
+    prepare_baseband();
+    int tries = kResubtractTries;
+    for (auto const& candidate : candidates) {
+      if (tries <= 0) break;
+      bool next_to = false;
+      for (auto const& done : subtracted_) {
+        if (strong(done) && std::abs(done.frequency - candidate.frequency) < reach) {
+          next_to = true;
+          break;
+        }
+      }
+      if (!next_to) continue;
+      bool on_reported = false;
+      for (auto const& frame : reported_) {
+        if (std::abs(frame.frequency - candidate.frequency) <= kLastTryNearHz &&
+            std::abs(frame.offset - candidate.offset) <= kResubtractSkipSeconds) {
+          on_reported = true;
+          break;
+        }
+      }
+      if (on_reported) continue;
+      --tries;
+
+      float frequency = candidate.frequency;
+      float offset = candidate.offset;
+      int hard_errors = -1;
+      float snr = 0.0f;
+      int retry_rescues = rescue_budget;
+      auto frame = attempt_decode(data.params.syncStats, false, frequency, offset,
+                                  hard_errors, snr, retry_rescues, emit);
+      if (!frame) continue;
+
+      int const rounded_snr = static_cast<int>(std::round(snr));
+      auto [slot, inserted] = decoded.try_emplace(std::move(*frame), rounded_snr);
+      if (!inserted) continue;
+      learn_answered_station();
+
+      emit(events::Decoded{data.params.utc,
+                           rounded_snr,
+                           offset - Mode::start_seconds,
+                           frequency,
+                           slot->first.text,
+                           slot->first.type,
+                           1.0f - hard_errors / 60.0f,
+                           Mode::event_mode});
+      reported_.push_back({frequency, offset, slot->first.text});
+    }
+    std::copy(passes_left.begin(), passes_left.end(), samples_.begin());
+  }
 
   // Tone-noise round (see kToneNoiseSpread): the failed candidates once more,
   // on the audio as the passes left it, each tone scored against its own
