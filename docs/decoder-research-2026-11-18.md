@@ -52,6 +52,8 @@ Where the js8core-new decoder stands against the best published decoder, and wha
 - **Noise level per tone, built and tested 2026-11-28 (section 19), not on the VPS:** a candidate with 9+ of 21 sync matches that fails every pass is tried once more after the passes, on the audio they leave, with each tone scored against its own noise level and burst-hit symbols weighted down; belief propagation only, CRC kept, only when one tone's noise is 2.5 times another's or a burst hits, at most 4 tries per period and speed. All 1,040 saved live periods (1,144 clips, 21 to 28 Nov): Normal mode +17 frames, 0 lost (15 also decoded live by another decoder, 6 of them chat only JS8Core main got; 2 unconfirmed); Deep +12, 0 lost. Every retry result that reached the CRC check passed it (60 in Normal, 57 in Deep); on 1,296 noise-only files none reached it. 48 lab sets: 399,167 → 399,175 right frames, 0 lost, the same 10 wrong frames. Processor time within run-to-run variation (about 1%). [S171]
 - **Whole-message matching of heartbeat replies, built and tested 2026-11-28 (section 19), not on the VPS:** once a period has a decoded heartbeat reply, every reply a recently heard station could send to the answered station (all SNR values) is encoded as a whole frame, and the failed candidates with 7+ sync matches are scored against that list; accepted on section 13's rule (best score 0.16 or less, runner-up 1.5 times further), CRC kept. All 1,040 saved live periods with the heard lists the live engine would pass: Normal mode 3,357 → 3,416 (+59, +1.8%), 0 lost; Deep 3,450 → 3,497 (+47, +1.4%), 0 lost. 18 of the 59 were decoded live; single-frequency stations among the other 41 land on their usual frequency. Made-up heard stations: 0 frames. Processor time +5.2% Normal, +3.0% Deep. [S172]
 - **Phase-matched reading across the frame, built and tested 2026-11-28 (section 19), not kept:** the carrier phase fitted from the 21 sync tones (turn per symbol and per tone), with a phase check per sync block, as a retry after the passes: +1 frame, 0 lost on 1,040 live periods. On the same attempts, scoring with the phase decodes 12% fewer frames than scoring on power. Reason, measured on 4,441 decoded live frames: the carrier phase wanders a median 0.67 rad off a straight line within a strong Normal frame (noise alone 0.04), 0.53 rad after a drift fit; Turbo's 6 s frames 0.28. Ours' 2- and 3-symbol blocks already use the phase where it holds. Diff kept in `scorecard\live\phase_round.patch`. [S173]
+- **Live misses sorted again, and frames no decoder got, 2026-11-29 (section 19):** of 96 frames ours missed live in 20 hours, 29 are likely wrong frames of v2.2.0; of the other 67, 18 are lost on the live side, the fork build `baf982b` gets 10, only the 1,400-sample subtraction window gets 21, only Deep 9, none of ours 9. In 916 Normal and 1,690 Fast periods of 639 newer clips: 27 frames with 17+ sync matches and 69 with 14-16 that no decoder got, weak frames (data 8.8 dB over the noise against 22.4 dB for decoded ones); Deep gets 8 of the 96, the short window none. [S174]
+- **Neighbour re-subtraction with the 1,400-sample window, built 2026-11-29 (section 19), not committed:** after the passes, each frame at -10 dB or stronger is subtracted again with the 1,400-sample window, and candidates next to it are searched for again and decoded (up to 50 per period). On 1,223 live periods: Normal 4,031 → 4,120 (+89, +2.2%), Deep 4,123 → 4,210 (+87, +2.1%), 0 lost; processor time +6.4% Normal, +3.2% Deep (+13.2% / +6.6% when every frame was redone); 17 of [S174]'s 21 window misses. Lab 48 sets unchanged (399,175 right, 10 wrong); fake heard list 0; fixtures pass, 19 tests pass. [S175]
 
 ## 2. Where we stand
 
@@ -3257,6 +3259,102 @@ Rob (2026-11-28): "now build phase-matched reading". Built on `baf982b` as one m
 
 **Not kept:** +1 frame on 1,040 periods. Processor time not measured. Not tried: a phase followed through the frame from the decoder's own tone decisions (decision-aided tracking).
 
+### Live misses after S164 sorted by cause, and frames no decoder got in 639 newer clips (2026-11-29) [S174]
+
+Rob (2026-11-29): "search the 639 clips and sort the misses". Reading and offline decodes only; nothing built.
+
+**The frames ours missed**, 04:35 UTC 28 Nov (end of [S164]) to 00:32 UTC 29 Nov: 5,082 frames counted (the page's rule), ours (`d049bdf` live) missed 96 that another decoder got; the VPS saved a clip for all 96 (it now saves one whenever any other decoder gets a frame ours misses). Who got them: JS8Call v2.2.0 only 44, JS8Core main only 19, v3.0.3 (bug fixed) only 5, original only 2, two or more 26.
+
+**Method** (`scorecard\live\sort_new.py`, as [S158], every decode with the heard list the live engine would pass): each frame's period cut from its clip and decoded with `d049bdf`; when it decodes: the audio after the engine's decode point zeroed, then also the period start moved by ours' live DT shift, and a start sweep of -0.15 to +0.15 s; when it does not: the fork build `baf982b`, a copy of it with the 1,400-sample subtraction window (`JS8_FLEN=1400`, `scorecard\live\patch_flen.py`), and `baf982b` in Deep.
+
+| Cause | Frames | Example (UTC 28 Nov, frequency, level) |
+|---|---:|---|
+| Likely wrong frames of v2.2.0: only v2.2.0 got it, the text is no valid message, no build of ours gets it | 29 | `9M4y-U4PKVr9` (11:50:00, Slow, -26 dB, DT -2.7 s); `IJHB7ZID CK90` (07:47:30, Fast) |
+| The engine decodes before the period ends | 3 | 23:04:30 `EA7HLS: @HB HEARTBEAT IM76` (DT 1.61 s) |
+| The same, with the period start where the live engine put it | 5 | 19:41:30 `KM4PVB: K5GKH HEARTBEAT SNR -13` |
+| Not found: decodes offline with the tail zeroed and the live start | 10 | 14:48:30 Fast `KO4EYG: WD5EED/P HEARTBEAT SNR +10` (-6 dB) and `KB8JEP: WD5EED/P` (-8 dB): of five decoders live only JS8Core main got them, and ours decoded no other Fast frame in that period |
+| The fork build `baf982b` gets it | 10 | 16:21:50 Fast `KB8JEP: VA3OSO HEARTBEAT SNR -18` (-11 dB); 04:44:45 `CONDITIONS U R LOGGED BOTH ` |
+| Only the 1,400-sample window gets it | 21 | 19:28:45 `KE8SNO: KB1CAD HEARTBEAT SNR +05` (-13 dB, a +10 dB frame 6 Hz away) |
+| Only Deep gets it | 9 | 19:29:15 `KE8SNO: KJ4CTD HEARTBEAT SNR -09` (-9 dB; all four other decoders got it) |
+| No build of ours gets it | 9 | 16:33:00 Fast `KB8JEP: WB2IKL HEARTBEAT SNR -11` (-16 dB) |
+
+- Of the 67 that are not v2.2.0's likely wrong frames: 18 are lost on the live side (no feed correction logged inside any of them), 10 the fork build already gets, 21 need the shorter window, 9 need Deep, 9 none of ours gets.
+- Window as the largest decoder cause again: [S137] 25, [S145] 18, [S158] 16, here 21. The clips lean against the 3-symbol window (a clip is saved only when ours misses), as [S134] found; the 3-symbol window's net gain there stands.
+- Of the 67, Fast frames at -5 to -16 dB: 7 (two not found, three the fork build gets, one only Deep gets, 14:05:50 `KO4EYG: WA9TDD`, 6.7 s after a 6,085 ms silence correction, one none).
+
+**Frames no decoder got** (`scorecard\live\nobody_new.py`, section 17's method [S153]): every clip with its period from 14:00 UTC 26 Nov (639 clips, copied to `scorecard\live\newclips2\`), cut into whole periods with at least 99% audio, each once: 916 Normal and 1,690 Fast periods. Decoded with a diagnostic copy of `baf982b` (heard lists as live), the original and v3.0.3; a failure counts when its outer-pass-1 fit has 14 or more of 21 sync matches, it decodes in no pass, and no frame from these three or from any of the five live decoders (live log) lies within 3 Hz and 0.3 s.
+
+| | Normal | Fast |
+|---|---:|---:|
+| Periods | 916 | 1,690 |
+| Frames decoded offline, any of the three | 2,330 | 318 |
+| Failures, 17+ sync matches | 25 | 2 |
+| Failures, 14-16 sync matches | 62 | 7 |
+
+[S153] counted 92 failures with 17+ in 1,045 Normal periods with `149b046`.
+
+**What they are** (`nobody_try.py`, profile copy of `baf982b`; per symbol: strongest tone, second tone and noise = median of the other 7; medians):
+
+| Group | Count | Sync, strongest / noise | Data | Second / noise | Weakest 9-symbol stretch | Noisiest 9-symbol stretch |
+|---|---:|---:|---:|---:|---:|---:|
+| Decoded, 17+ sync, same periods | 144 | 21.0 dB | 22.4 dB | 5.6 dB | -5.0 dB | 3.2 dB |
+| Failed, 17+ | 27 | 10.6 dB | 8.8 dB | 5.3 dB | -3.3 dB | 2.1 dB |
+| Failed, 14-16 | 69 | 9.1 dB | 8.2 dB | 4.8 dB | -3.4 dB | 2.6 dB |
+
+- Weak frames at the edge, as in [S153]: no fading or burst beyond the decoded frames', no second signal on the same tones; 10 of the 96 have a frame ours decoded within 60 Hz.
+- Deep (`baf982b --deep`) gets 8 of the 96: 7 heartbeat replies between stations heard on air (`KI7LIK: KD2UWR HEARTBEAT SNR -04`, `VY1YV: KE2DMC HEARTBEAT SNR -22`, `K5GKH: N0AAS HEARTBEAT SNR +14`, `KU4B: KD2UWR HEARTBEAT SNR -13`, `KI5WTH: W7IDU HEARTBEAT SNR -20`, `WB5BNV: KE2DMC HEARTBEAT SNR +03`, `KF0DRT: VA3OSO HEARTBEAT SNR -08`) and `PSE  CONFIRM  OUR `; 4 of them have 17+ sync matches. The 1,400-sample window gets none.
+- Message half read straight from the tones (raw copy, `nobody_raw.py`): 2 of 96 pass the CRC, `KU4B: K2ROG HEARTBEAT SNR +08` (27 Nov 00:09:15, 698.5 Hz) and `K4KUS: VA3OSO HEARTBEAT SNR -15` (28 Nov 23:36:45, 427.1 Hz); [S153] had 14 of 92.
+
+**Research on the window cause** (search summaries only): a CDMA patent ties the channel-estimate averaging time to the user's fading speed (US 7,990,874); a paper on partial interference cancellation reports up to 3 dB from handling channel-estimate errors (arXiv 1111.3163); Nguyen and Le (arXiv 1912.02223) bound the leftover interference under fast fading. No source gives a rule for the smoothing length of a narrow-band subtraction like ours. WSJT-X 2.6.1 `ft8_decode.f90`: start-time refinement of the subtraction only at some depths.
+
+**Leads from this sort** (not tested): (1) for a failed candidate next to a subtracted frame, subtract that neighbour again with the 1,400-sample window and retry (21 + 0 frames here; the idea from [S137]'s open list); (2) find which part of Deep gets the 9 missed and 8 unheard frames, and whether that part alone costs less than Deep; (3) the 18 live-side losses need the exact audio the live program got (`JS8_DUMP`).
+
+### Neighbour re-subtraction with the 1,400-sample window, built and tested (2026-11-29) [S175]
+
+Rob (2026-11-29): "research and build the window re-subtract". Lead (1) of [S174]. Built on `baf982b`, not committed.
+
+**Research** (search summaries only): a short averaging window follows fading, a long one averages out noise; where the signal is strong against the noise, the shorter window gives the smaller error. One patent picks the longest window whose error stays acceptable (US 8,737,550). Another re-estimates a channel after the other users are cancelled (US 8,422,955). [S174]'s sources on averaging time and leftover interference also apply. No source gives a window length for a narrow-band subtraction like ours, so the round below was measured.
+
+**First version, not kept:** failed candidates with 9+ sync matches, retried after their neighbours' subtraction was redone with the 1,400-sample window. Normal on 1,223 live periods (heard lists as live, `tn_out\senders2.txt`): 4,031 → 4,068 (+37), 0 lost, 4 of the 21 window misses of [S174]. Without a try limit +46, with the list round's 7+ candidates +47, 5 of 21 each. Trace (`scorecard\live\rs_why.py`): most window misses had only 2 to 8 sync matches next to the strong frame's leftover, or no candidate at all. Retrying the failed candidates cannot reach them.
+
+**Second version:** after the passes, every subtraction is put back and done again, in the same order, with the 1,400-sample window. Candidates are then searched for again, and those within 8 tone steps of a subtracted frame are decoded, strongest first, at most 50 per period and speed, with no further subtraction. A candidate within `kLastTryNearHz` and 0.1 s of a reported frame is skipped. The audio is restored afterwards. Not at Turbo, whose window is 1,400 samples already.
+
+| | Old build `baf982b` | Second version | Gained | Lost | Processor time |
+|---|---:|---:|---:|---:|---:|
+| Normal, 1,223 live periods | 4,031 | 4,120 | +89 (+2.2%) | 0 | +13.2% |
+| Deep | 4,123 | 4,207 | +84 (+2.0%) | 0 | +6.6% |
+| Lab `rn_crowd` (one set, wall time) | 8,924 | 8,926 | +2 | 0 | +56% (16 s → 25 s) |
+
+Where the round's time went (timing copy `scorecard\live\patch_rsprof.py`, `rs_prof.py`; Normal, 958 periods with a subtracted frame): redoing 4,054 subtractions 35.2 s, the new candidate search 19.9 s, 14,137 tries 17.5 s. Of the round's 129 frames, 101 came within the first 10 tries and 127 within 30. The level of the strongest subtracted frame within reach of each of the 129:
+
+| Subtracted frames at | Subtracted frames | Round's frames next to one |
+|---|---:|---:|
+| -20 dB or stronger | 2,969 | 128 |
+| -15 dB | 2,260 | 127 |
+| -10 dB | 1,632 | 123 |
+| -5 dB | 1,050 | 111 |
+| 0 dB | 519 | 75 |
+| +5 dB | 187 | 31 |
+
+**Third version, built (`kResubtractMinSnr` = -10 dB):** as the second, but only frames at -10 dB or stronger are put back, re-subtracted, and searched next to. A weaker frame keeps its first subtraction and drops its stored amounts.
+
+| | Old build `baf982b` | Third version | Gained | Lost | Processor time |
+|---|---:|---:|---:|---:|---:|
+| Normal, 1,223 live periods | 4,031 | 4,120 | +89 (+2.2%) | 0 | +6.4% |
+| Deep | 4,123 | 4,210 | +87 (+2.1%) | 0 | +3.2% |
+| Fake heard list (first letter Q, 1,080 periods) | 3,888 | 3,988 | +100 | 0 | |
+| Lab, 48 sets, frames right / wrong | 399,175 / 10 | 399,175 / 10 | 0 | 0 | |
+| Lab `rn_crowd` (wall time) | 8,924 | 8,924 | 0 | 0 | +12% (16 s → 18 s) |
+| Lab `rn_flat` (wall time, second version) | 10,256 | 10,256 | 0 | 0 | +10% (70 s → 77 s) |
+
+- Normal: 72 of the 89 are in the live log (another decoder got them live). The other 17 read as ordinary heartbeat replies, for example `KQ4DRG: WD5EED HEARTBEAT SNR +12` (24 Nov 12:56:30, 641.6 Hz). 17 of the 21 window misses of [S174] are among the 89.
+- Fake heard list: none of the 100 carries a fake (Q) callsign.
+- Lab control: `tn` (`7ced39b`, 28 Nov). `baf982b` decodes the lab sets the same, since its list round needs a heard list and the lab sets have none.
+- Fixtures (`scorecard\wav0`, 9 files): the same 36 frames. In `A_2_6.wav`, frame `5349737268386c2b43447155` (839.6 Hz) now comes from this round instead of the tone-noise round: time 0.500 → 0.495 s, quality 0.567 → 0.500. The fork's check (`compare_wav_results.py` against desktop `0130e04`, the workflow's tolerances) passes: 36 of 36 records, 8 of 8 allowed extras; `expected_core_only.tsv` needs no change. All 19 project tests pass.
+- The new candidate search is not narrowed to the strong frames' band: its cost is mostly the spectrum FFTs, which cover the whole band anyway, and a narrower band would change its baseline fit.
+- Lab time limits: `.real_dec.py`'s 21 Nov estimates are out of date; `baf982b` takes 70 s on `rn_flat` against 49 s estimated. A run of the second version with `EST_MULT=1.3` stopped 35 of 48 sets at their limits; the third version's run used `EST_MULT=2.0` and finished all 48.
+- `scorecard\live\gain_check.py` paired texts by line order with `/tmp/unpack`'s output, which does not always follow the input; it printed wrong texts (not wrong counts) for some frames until it matched by frame. Fixed 2026-11-29.
+
 ## Sources
 
 | ID | Source | How far I checked it |
@@ -3433,4 +3531,6 @@ Rob (2026-11-28): "now build phase-matched reading". Built on `baf982b` as one m
 | S171 | Noise level per tone, 2026-11-28: build in `src\decoder\legacy_decoder.cpp` on `69ca536`; test machine `js8live` (stopped after) with `/src/ours_tn` and `/tmp/b_ours_tn` (new), `/tmp/b_ours_tnu` (no try limit), `/tmp/b_ours_d049bdf` (control), counting copy `/tmp/b_ours_tnc` (`scorecard\live\patch_tncount.py`), trace copies (`patch_tndiag.py`, `patch_spotdiag.py`); 173 more VPS clips copied to `scorecard\live\newclips\` (md5 checked) beside `scorecard\hint-2026-11-27\vclips\` and `scorecard\live\vps_clips\`; `scorecard\live\clip_ab.py` (results `scorecard\live\tn_out\normal.jsonl` first version, `normal2.jsonl`, `deep.jsonl`), `clip_count.py`, `clip_cut.py`; gained frames looked up in VPS `live.jsonl` over SSH; lab `scorecard\.real_dec.py` (names `d049bdf`, `tn` in `scorecard\real_out\`); fixtures `scorecard\wav0`; `ctest` in `/tmp/b_ours_tn` | Run and counted |
 | S172 | Whole-message matching, 2026-11-28: build in `src\decoder\legacy_decoder.cpp` on `7ced39b`; test machine `js8live` (stopped after) with `/src/ours_wm`, `/tmp/b_ours_wm` (new), `/tmp/b_ours_tn` (control `7ced39b`); heard lists from VPS `live.jsonl` senders (`scorecard\live\tn_out\senders.txt`, made-up copy `senders_fake.txt`) through `scorecard\live\clip_ab.py` (`HEARD=`); results `scorecard\live\tn_out\wm_normal.jsonl`, `wm_deep.jsonl`, `wm_fake.jsonl`, counted with `scorecard\live\ab_diff.py`; gained frames named and placed with `scorecard\live\wm_check.py` on the VPS `live.jsonl` over SSH; processor time `scorecard\live\clip_cpu.py`; fixtures `scorecard\wav0`; `ctest` in `/tmp/b_ours_wm` | Run and counted |
 | S173 | Phase-matched reading, 2026-11-28: build on `baf982b` (diff `scorecard\live\phase_round.patch`, source taken out again); JS8Core `2d18cac` `src/decoder/soft_likelihoods.cpp` read with `git show` (idea only, not run); test machine `js8live` (stopped after) with `/src/ours_ph`, `/tmp/b_ours_ph`, no-limit copy `/tmp/b_ours_phu`, tracing copy `/tmp/b_ours_phd` (`scorecard\live\patch_phdiag.py`: `PH` lines, `PHV` reading-alone check, `PLV` power score on the same attempts, `PHT` phase wander on accepted frames); `scorecard\live\clip_ab.py`, `ab_diff.py`, `clip_trace.py`, `pht_sum.py`; results `scorecard\live\tn_out\ph_normal.jsonl`, `ph2_normal.jsonl`, `phv_normal.jsonl`, `phv2_normal.jsonl`, `plv_normal.jsonl`, `ph_trace.txt`, `ph2_trace.txt`, `pht_trace.txt`, `pht2_trace.txt`; gained frame looked up with `wm_check.py` on the VPS `live.jsonl` | Run and counted |
+| S174 | Live misses and unheard frames, 2026-11-29: VPS `results/live.jsonl` (00:32 UTC 29 Nov copy), 204 new clips and the feed-correction log lines in `scorecard\live\newclips2\`; test machine `js8live` (stopped after) with `/tmp/b_ours_d049bdf` (live build), `/tmp/b_ours_wm` (`baf982b`), window copy `/tmp/b_w_baf` (`patch_flen.py`), diagnostic copy `/tmp/b_d_baf` (`patch_diag2.py`), profile copy `/tmp/b_p_baf` (with `nodecode-2026-11-26\patch_prof.py`), raw copy `/tmp/b_r_baf` (with `patch_raw.py`), `/tmp/unpack`; scripts `scorecard\live\sort_new.py`, `sort_show.py`, `nobody_new.py`, `nobody_sum.py`, `nobody_try.py`, `nobody_trysum.py`, `nobody_raw.py`; results `scorecard\live\tn_out\sort_new.jsonl`, `nobody_new.jsonl`, `nobody_try.jsonl`, `nobody_raw.txt`; search summaries: US patent 7,990,874, arXiv 1111.3163, arXiv 1912.02223, Debian sources `wsjtx 2.6.1 lib/ft8_decode.f90` | Run and counted; papers not read in full |
+| S175 | Neighbour re-subtraction, 2026-11-29: `src\decoder\legacy_decoder.cpp` on `baf982b` (uncommitted); test machine `js8live` (stopped after) with `/tmp/b_ours_wm` (`baf982b`), first version `/tmp/b_ours_rsd` (`scorecard\live\patch_rsdiag.py`), second version `/tmp/b_ours_rs`, third version `/tmp/b_ours_rs3`, timing copy of the second version `/tmp/b_ours_rsprof` (`patch_rsprof.py`, `rs_prof.py`); scripts `scorecard\live\clip_ab.py`, `ab_diff.py`, `gain_check.py`, `clip_cpu.py`, `rs_why.py`, `scorecard\.real_dec.py`, `.real_count.py`, `tools\reference\compare_wav_results.py`; results `scorecard\live\tn_out\rs_normal.jsonl`, `rs_t99.jsonl`, `rs_l99.jsonl`, `rs2_normal.jsonl`, `rs2_deep.jsonl`, `rs2_fake.jsonl`, `rs3_normal.jsonl`, `rs3_deep.jsonl`, `rs3_fake.jsonl`, `scorecard\real_out\*.rs3.tsv`, `*.t_wm.tsv`, `*.t_rs.tsv`, `*.t_rs3.tsv`; search summaries: US patents 8,737,550 and 8,422,955 | Run and counted; patents not read in full |
 | S163 | PR #10 second review, 2026-11-27/28: punk-kaos's comment https://github.com/JS8Call-improved/JS8Core/pull/10#issuecomment-7229719110 (read through the GitHub API, 22:54 UTC); upstream `c4c6f53` (`git archive`); branch `spread-reading` worktree `scorecard\pr5-spread`; test machine `js8rv2` (Ubuntu 24.04, removed after) with builds `c4up` (upstream), `rv2` (retry last, old OSD limits, plus `patch_osdlog.py`), `rv3` (final, measured), `rv4` (final code with the smaller diff, compared with `rv3` by `cmp`); scripts, logs and summaries in `scorecard\pr5-review2-2026-11-27\` (`chain1.out`, `chain2.out`, `calib1.txt`, `check4.out`, `ci3.out`, `ci_rest.out`, `count*.txt`, `sum*.txt`, `gl*.txt`, `fade2.txt`, `cpusum2.txt`); 48 real-traffic sets and fading/noise sets in `scorecard\` as in [S152] and [S155] | Run and checked |
