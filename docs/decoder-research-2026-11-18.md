@@ -58,6 +58,7 @@ Where the js8core-new decoder stands against the best published decoder, and wha
 - **Wrong hint frame in JS8Call Plus 1.0.1, fixed 2026-11-29 (section 20):** a callsign heard can no longer be guessed as a different callsign, and a hint result from a heard station must land within 1 s of that station's last time (drift-corrected; 0.5 s at first, changed to 1 s by Rob). On 1,223 live periods at 1 s: Normal 4,120 → 4,122, Deep 4,210 → 4,211; 0 real frames lost, 1 wrong frame removed, 2 to 3 gained; processor time +0.6% (measured at 0.5 s). All 4 known wrong hint frames (the user's `VA3OSO/P` and 3 from the live test) are stopped. Heard stroked callsigns (such as `N3VDY/QRP`) are now guessed too, exactly as heard: no change on the live clips (20 of 1,223 periods have one), 0 wrong frames, +0.3% processor time on real lists, +40% to +44% when 16 stroked stations are heard. [S177]
 - **Live misses 29-30 Nov sorted (section 21):** 206 frames js8core-plus `d049bdf` (live) missed of 10,591; 53 likely wrong frames of v2.2.0; of the other 153 js8core-plus `62168de` gets 51, 50 are lost on the live side, Deep 11, the 1,400-sample window 5 (was 21), no js8core-plus build 36, of them 16 confirmed real frames only v2.2.0 got (two at +4 and +5 dB). [S179]
 - **Wrong-time neighbour no longer clears a real frame (section 21, built 2026-11-30, not committed):** the candidate search cleared every bin within 4 Hz (Normal) or 8 Hz (Fast) of a stronger candidate, even one scoring at a wrong start time; 2 of 9 strong live misses were lost to it. Now cleared only within one symbol of start time. 1,420 live periods: Normal +26/-2 frames, Deep +25/-1; 48 lab sets +898/-140 frames (+0.19%), +384 whole messages; wrong frames unchanged everywhere; processor time +4.0% Normal, +6.2% Deep. [S180, S181]
+- **Live misses that a 1 ms start shift decides (section 22, built 2026-11-30, not committed):** the 36 "not found on the live side" misses come and go with where the period starts, repeating every 5 ms, because a decoded frame is subtracted at its time rounded to 5 ms. Test copy subtracting at the nearest sample: 1,420 live periods Normal +72 frames (+1.49%), Deep +80 (+1.62%); 48 lab sets no change; wrong frames unchanged or fewer; processor time +2.3% Normal, +0.9% Deep. [S182]
 
 ## 2. Where we stand
 
@@ -3601,6 +3602,50 @@ The 9 frames of section 21 at -11 dB or stronger that no js8core-plus build deco
 - No new wrong frame on any lab set (the 10 wrong are the same frames in both).
 - Lab times not measured: another container on the PC (`ft8score`, not part of this work) used about 12 cores during the run; 8 sets went 10-15% over the limit at `EST_MULT=2.0` and were re-run at `EST_MULT=3.5` (all finished). The processor-time figures are the ones above from the live periods (+4.0% Normal, +6.2% Deep).
 
+## 22. The "not found on the live side" misses: a 1 ms start shift decides them (2026-11-30) [S182]
+
+Rob (2026-11-30): "work on the vps side losses". Section 21 put 50 of the 153 misses on the live side; the largest part, 36 "not found", decode offline from the saved clip with js8core-plus `d049bdf` (the build live then), with the tail cut where the live engine decodes and the live start shift, but not live.
+
+**Not the heard list.** Decoded offline with no heard list, 31 of the 36 still decode (`scorecard\live\nf_hint.py`).
+
+**Not the VPS.** The live program itself (`/opt/js8live_ours_d049bdf`), fed each saved clip at real speed on the PC (`replayclip.py`, `nf_replay.py`), got 16 of the 36; a second replay of 4 missed clips got 3 of them. The result changes from run to run.
+
+**Cause: where the period starts, to the millisecond.** A copy of the live program that saves each decode window (`patch_wdump.py`, `/opt/js8live_wd`, test machine only) replayed the period 29 Nov 23:00:45 twice at once: the two windows held the same audio moved by 12 samples (1 ms). Decoded offline, one gives 11 frames including `KQ4DRG: KN4ZXF HEARTBEAT SNR -08` and `KB1MCT: KN4ZXF HEARTBEAT SNR -08`, the other 9 without them. The live engine's period start moves by a few ms with how the audio blocks arrive, so these frames come and go.
+
+Each of the 36 periods decoded offline with the start moved 0 to 39 ms in 1 ms steps (`nf_shift.py`, js8core-plus `d049bdf`, heard lists as live): only 5 of the 36 frames decode at every shift; the average is 25.2 of 40 shifts, and the pattern repeats every 5 ms (example `KQ4DRG: KN4ZXF HEARTBEAT SNR -08`: decoded at 0, 5, 10 ... ms only). 5 ms is one downsampled sample (60 samples: Normal and Fast read 1,920 and 1,200 samples per tone as 32 and 20). Of all 182 frames seen in these periods, 45 depend on the shift. On the lab set `rn_crowd` (288 files, 14,240 frames sent), js8core-plus `e515ba6` gets 8,916 to 8,935 frames at shifts of 0 to 4 ms; 235 frames decode at some shifts only (`scorecard\.phase_lab.py`).
+
+**Why.** The fit finds a frame's start on the downsampled grid (`attempt_decode`, `fit`): to the nearest 5 ms. The decoded frame is then subtracted from the audio at that time (`subtract_reference`), up to 2.5 ms off at each of its 79 tone changes; a strong frame leaves part of itself behind, over the weaker frames near it.
+
+**Tested** (copy of js8core-plus `e515ba6`, test machine only, `scorecard\.patch_subref.py`, switch `JS8_SUBREF=1`): before subtracting, the start is searched to the nearest sample within about half a downsampled sample of the fit (sum over the 79 symbols of |audio x reference|^2, coarse then fine; 24 tries in Normal). The reported time (DT) is unchanged.
+
+| Check | js8core-plus `e515ba6` | Test copy |
+|---|---:|---:|
+| The 36 periods, 40 shifts: missed frames decoded at every shift | 5 of 36 (`d049bdf`) | 29 of 36 |
+| Same: average shifts decoded per missed frame | 25.2 of 40 (`d049bdf`) | 37.5 of 40 |
+| Same: frames that depend on the shift, of all frames seen | 45 of 182 (`d049bdf`) | 18 of 190 |
+| All 1,420 saved live periods, Normal, heard lists as live (each frame counted once per period) | 4,843 | 4,915 (+72, +1.49%): 87 gained, 15 lost |
+| Same, Deep | 4,948 | 5,028 (+80, +1.62%): 93 gained, 13 lost |
+| 48 lab sets, frames right (718,880 sent) | 399,933 | 399,933 (315 gained, 315 lost) |
+| 48 lab sets, whole messages (268,800 sent) | 141,152 | 141,146 |
+| 48 lab sets, wrong frames | 10 | 10 |
+| Noise only (1,600 files, every speed, Deep, made-up heard list with and without times) | 0 wrong | 0 wrong |
+| Made-up heard list (1,223 periods, Deep, times on) | 4,135 frames, 2 name a made-up station | 4,187 frames, 0 |
+| Processor time, 1,420 live periods, Normal | 612.8 s | 627.1 s (+2.3%) |
+| Same, Deep | 1,204.7 s | 1,215.0 s (+0.9%) |
+
+- All gains and losses on the live periods are Normal (the clips are mostly Normal: 4,556 of the 4,860 frames listed). 33 of the 87 gained frames are in the live log (another decoder got them); the others are mostly heartbeat replies between stations heard in the log (example `KQ4DNM: KD2UWR HEARTBEAT SNR -14`, 24 Nov 15:02:45, -7 dB). Three gained frames copy the end of a real frame on another frequency in the same period (`K8JOK: KJ4HQS YES` beside `KE8SNO: KJ4HQS YES`; `KF0LCJ: KF5NRU NO` beside `AE0YH: KF5NRU NO`; `-04 (42M)` beside `-03 (20M)`): js8core-plus `e515ba6` also decodes the first two at 2 of 5 shifts, with and without the heard list; read as two stations auto-answering one group question.
+- The lab sets show no gain: their frames are at -6 to -27 dB; the live band has stations at +10 to +20 dB, whose leftovers after subtraction are what hide weaker frames (reading, not tested).
+- Lab-set times not measured: another container on the PC (`ft8score`, not part of this work) used about 12 cores; all 48 sets finished at `EST_MULT=3.5`.
+- Also tried and not kept (`.patch_frac.py`, `JS8_FRAC=1`, on top of the above): the frame's own reading moved 1/3 of a downsampled sample earlier or later, best sync kept. 1,420 live periods Normal: +31 / -23 frames against the test copy; Fast -1. Two Fast frames (`YV KK7TXC`, `? EM88 EM66 +5`) still follow the 5 ms pattern with both; cause not found.
+- The other live-side misses of section 21 (6 the engine decodes before the period ends, 8 with the live start where the engine put it, `K4KUS` DT +2.54 s) were not part of this.
+
+**Built into js8core-plus (2026-11-30, Rob: "build it"; not committed) [S183].** `src\decoder\legacy_decoder.cpp`: new `refine_start` (the search above, no switch), used where a decoded frame is subtracted and recorded for re-subtraction; the reported time is unchanged. Built in the test machine (`/tmp/b_xs`, no warnings).
+
+- Unit tests: 19 of 19 pass.
+- The 9 reference fixtures (`scorecard\wav0`): same 36 frames as js8core-plus `e515ba6`; two frames of `A_2_6.wav` move 5 ms (DT 0.135 to 0.130 s, 0.495 to 0.500 s) and their quality changes (0.833 to 0.900, 0.500 to 0.583); the CI comparison allows 0.15 s and 0.30. The count checks pass (exit 0, Normal and Slow).
+- All 1,420 saved live periods, Normal: the same frames as the test copy in every period (`scorecard\live\tn_out\xs_all.jsonl`), so the checks above stand for this build.
+- Counting note: the totals first written for the test copy (4,860 to 4,931, +71, +1.46%; Deep 4,965 to 5,045) counted a frame twice when it was decoded twice in one period; the table now counts each once.
+
 ## Sources
 
 | ID | Source | How far I checked it |
@@ -3786,3 +3831,5 @@ The 9 frames of section 21 at -11 dB or stronger that no js8core-plus build deco
 | S179 | Live misses 29-30 Nov, 2026-11-30: VPS `results/live.jsonl` (14:30 UTC 30 Nov copy), 206 clips and the feed-correction log copied to `scorecard\live\newclips3\`; `scorecard\live\sort_new3.py` (copy of `sort_new.py`, fork step `/tmp/b_sc` = `62168de`), `sort3_sum.py`, `sort3_v220.py`; result `scorecard\live\tn_out\sort3.jsonl`; test machine `js8live` (stopped after) | Run and counted |
 | S180 | Strong missed frames and the neighbour clearing, 2026-11-30: `src\decoder\legacy_decoder.cpp` `find_candidates` read; JS8Call v2.2.0 `lib/js8/syncjs8.f90` and `js8a_params.f90`/`js8b_params.f90` read (`/src/v220` in the test machine, not run); test machine `js8live` (stopped after): diagnostic copies `/tmp/b_bd` (`62168de`), `/tmp/b_kpd` (test), test copy `/tmp/b_kp`; scripts in the session scratchpad (sync search, score recompute); `/tmp/clip_ab3.py` and `/tmp/cpu3.py` (`clip_ab.py`, `clip_cpu_multi.py` plus `newclips3`), heard list `scorecard\live\tn_out\senders_dt3.txt`, `ht_check.py`, `noise_hint.py`; result `scorecard\live\tn_out\kp_all.jsonl` | Run and counted |
 | S181 | Neighbour-clearing rule built into js8core-plus, 2026-11-30 (not committed): `src\decoder\legacy_decoder.cpp`; test machine `js8live` (stopped after), build `/tmp/b_nk`, ctest; fixtures `scorecard\wav0` with `--records` against `/tmp/b_sc` (`62168de`); `scorecard\live\clip_ab.py` + `fake_check.py`, result `scorecard\live\tn_out\fk_nk.jsonl` (`62168de`: `fk_sc.jsonl`); `scorecard\.real_dec.py nk`, `scorecard\.nk_lab_sum.py rs3 nk`, results `scorecard\real_out\*.nk.tsv` | Run and counted |
+| S182 | Live-side misses and the start shift, 2026-11-30: `newclips3` clips and `live.jsonl`; `scorecard\live\nf_hint.py`, `nf_replay.py` (`replayclip.py`, `/opt/js8live_ours_d049bdf`), `patch_wdump.py` + `nf_wdump.py` (`/opt/js8live_wd`), `nf_shift.py`, `sus3.py`, `ab_sum.py`, `scorecard\.phase_lab.py`, `.patch_subref.py` (`/tmp/b_sr`), `.patch_frac.py` (`/tmp/b_fr`), `clip_ab3.py`, `cpu3.py`, `noise_hint.py`, `fake_check.py`, `.real_dec.py sr`, `.nk_lab_sum.py nk sr`; code read: `src\engine\engine.cpp` (`slot_ready`, `decode_loop`), `src\decoder\legacy_decoder.cpp` (`attempt_decode`, `subtract_reference`, `extract_channel`), `scorecard\real_gen.cpp`; results `scorecard\live\tn_out\nf_hint.jsonl`, `nf_replay_d049.jsonl`, `nf_shift_d049.txt`, `nf_shift_sr.txt`, `nf_shift_fr.txt`, `sr_all.jsonl`, `fr_all.jsonl`, `fk_sr.jsonl`, `scorecard\real_out\*.sr.tsv`; test machine `js8live` (stopped after) | Run and counted |
+| S183 | Exact-sample subtraction built into js8core-plus, 2026-11-30 (not committed): `src\decoder\legacy_decoder.cpp`; test machine `js8live` (stopped after), build `/tmp/b_xs`, ctest, fixtures `scorecard\wav0` against `/tmp/b_nk` (`e515ba6`), `clip_ab3.py` result `scorecard\live\tn_out\xs_all.jsonl` against `sr_all.jsonl` | Run and counted |

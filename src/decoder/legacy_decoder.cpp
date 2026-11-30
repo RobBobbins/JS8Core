@@ -502,6 +502,12 @@ class ChannelDecoder {
 
   std::vector<std::complex<float>> make_reference(std::array<int, kChannelSymbols> const& tones,
                                                   float frequency);
+  // Start of the reference in the audio to the nearest sample (seconds). The
+  // fit finds the start on the downsampled grid only (5 ms at Normal and
+  // Fast); subtracting a strong frame up to half a grid step off leaves part
+  // of it behind over weaker frames. Searched around offset by the sum over
+  // symbols of |audio x conj(reference)|^2.
+  float refine_start(std::vector<std::complex<float>> const& reference, float offset) const;
   // Subtracts the reference, its strength and phase smoothed by filter; when
   // record is set, it receives the amount subtracted from each sample.
   void subtract_reference(std::vector<std::complex<float>> const& reference,
@@ -1562,10 +1568,12 @@ std::optional<Frame> ChannelDecoder<Mode>::attempt_decode(
     legacy_encode(type, kCostas, text.data(), tones.data());
 
     if (subtract) {
-      Subtracted done{frequency, refined_offset, tones, 0, {}};
-      subtract_reference(make_reference(tones, frequency), refined_offset, subtract_filter_,
+      auto const reference = make_reference(tones, frequency);
+      float const sub_offset = refine_start(reference, refined_offset);
+      Subtracted done{frequency, sub_offset, tones, 0, {}};
+      subtract_reference(reference, sub_offset, subtract_filter_,
                          &done.amount);
-      int const start = static_cast<int>(refined_offset * 12000.0f);
+      int const start = static_cast<int>(sub_offset * 12000.0f);
       done.start = start > 0 ? static_cast<std::size_t>(start) : 0;
       subtracted_.push_back(std::move(done));
     }
@@ -2206,6 +2214,51 @@ void ChannelDecoder<Mode>::build_hints(dec_data const& data) {
 // ---------------------------------------------------------------------------
 // Signal reconstruction
 // ---------------------------------------------------------------------------
+
+template <typename Mode>
+float ChannelDecoder<Mode>::refine_start(std::vector<std::complex<float>> const& reference,
+                                         float offset) const {
+  int const base = static_cast<int>(std::lround(offset * 12000.0f));
+  auto score = [&](int start) {
+    double total = 0.0;
+    for (int symbol = 0; symbol < kChannelSymbols; ++symbol) {
+      int const r0 = symbol * Mode::nsps;
+      std::complex<float> acc{0.0f, 0.0f};
+      for (int i = 0; i < Mode::nsps; ++i) {
+        int const k = start + r0 + i;
+        if (k < 0 || k >= Mode::nmax) continue;
+        acc += samples_[static_cast<std::size_t>(k)] *
+               std::conj(reference[static_cast<std::size_t>(r0 + i)]);
+      }
+      total += std::norm(acc);
+    }
+    return total;
+  };
+  // A little over half a downsampled sample each way: coarse steps, then
+  // every sample around the best coarse step.
+  int const half = Mode::nsps / 64 + 6;
+  int const coarse = std::max(1, Mode::nsps / 384);
+  int best = base;
+  double best_score = score(base);
+  for (int d = -half; d <= half; d += coarse) {
+    double const value = score(base + d);
+    if (value > best_score) {
+      best_score = value;
+      best = base + d;
+    }
+  }
+  int const centre = best;
+  for (int d = -coarse + 1; d < coarse; ++d) {
+    if (d == 0) continue;
+    double const value = score(centre + d);
+    if (value > best_score) {
+      best_score = value;
+      best = centre + d;
+    }
+  }
+  // subtract_reference truncates offset * 12000; keep it on sample `best`.
+  return (static_cast<float>(best) + (best >= 0 ? 0.25f : -0.25f)) / 12000.0f;
+}
 
 template <typename Mode>
 std::vector<std::complex<float>> ChannelDecoder<Mode>::make_reference(
