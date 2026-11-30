@@ -3518,8 +3518,9 @@ Lead (2) of [S174]. Measured on `e63f511`; nothing built into the decoder.
 | `js8core-callsign-hints` | 4.57 s | 26.17 s | 65 s | 318 s | The new time-check and stroked-call tests: 172 decodes, against 44 before |
 | `js8core-decoder-roundtrip` | 4.97 s | 9.65 s | 90 s | 173 s | The re-subtraction of `e63f511` (test machine Release: 6.6 s before, 8.9 s after; this change adds nothing) |
 
-- The test machine runs at about GitHub's speed: callsign-hints in Release took 26.4 s there, against 26.17 s on GitHub.
-- The fork's limit was raised to 400 s (Rob, 2026-11-30): 21% room for callsign-hints. The JS8Call-improved team's copy of `ci.yml` still says 180 s.
+- In Release the test machine runs at about GitHub's speed: callsign-hints took 26.4 s there, against 26.17 s on GitHub. In Debug GitHub is slower (below).
+- Limit 400 s (Rob, 2026-11-30, `472bfac`): still failed in Debug. decoder-roundtrip passed in 202.68 s (test machine 173 s); callsign-hints was stopped at 400 s (test machine 318 s).
+- Limit 900 s (Rob, 2026-11-30): 2.8 times the test machine's 318 s; the Debug job stays under its 30-minute limit. The JS8Call-improved team's copy of `ci.yml` still says 180 s.
 
 ## Sources
 
