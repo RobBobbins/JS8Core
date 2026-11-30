@@ -56,6 +56,8 @@ Where the js8core-new decoder stands against the best published decoder, and wha
 - **Neighbour re-subtraction with the 1,400-sample window, built 2026-11-29 (section 19), not committed:** after the passes, each frame at -10 dB or stronger is subtracted again with the 1,400-sample window, and candidates next to it are searched for again and decoded (up to 50 per period). On 1,223 live periods: Normal 4,031 → 4,120 (+89, +2.2%), Deep 4,123 → 4,210 (+87, +2.1%), 0 lost; processor time +6.4% Normal, +3.2% Deep (+13.2% / +6.6% when every frame was redone); 17 of [S174]'s 21 window misses. Lab 48 sets unchanged (399,175 right, 10 wrong); fake heard list 0; fixtures pass, 19 tests pass. [S175]
 - **Deep split into its 7 parts, measured 2026-11-29 (section 19):** Normal plus one part on 1,223 live periods: full hint round +58 frames, +0.2% time, but the wrong-frame chances that keep it Deep only; reading scale 6.0 +24, +32.2% time; smoothed second attempt +19, +39.8%; pass 9 +7, +1.1%, with more wrong-frame chances; the other three 0 to 5. All of Deep +95 for +93.4%. No single part gets most of the 17 frames only Deep got for little cost. [S176]
 - **Wrong hint frame in JS8Call Plus 1.0.1, fixed 2026-11-29 (section 20):** a callsign heard can no longer be guessed as a different callsign, and a hint result from a heard station must land within 1 s of that station's last time (drift-corrected; 0.5 s at first, changed to 1 s by Rob). On 1,223 live periods at 1 s: Normal 4,120 → 4,122, Deep 4,210 → 4,211; 0 real frames lost, 1 wrong frame removed, 2 to 3 gained; processor time +0.6% (measured at 0.5 s). All 4 known wrong hint frames (the user's `VA3OSO/P` and 3 from the live test) are stopped. Heard stroked callsigns (such as `N3VDY/QRP`) are now guessed too, exactly as heard: no change on the live clips (20 of 1,223 periods have one), 0 wrong frames, +0.3% processor time on real lists, +40% to +44% when 16 stroked stations are heard. [S177]
+- **Live misses 29-30 Nov sorted (section 21):** 206 frames js8core-plus `d049bdf` (live) missed of 10,591; 53 likely wrong frames of v2.2.0; of the other 153 js8core-plus `62168de` gets 51, 50 are lost on the live side, Deep 11, the 1,400-sample window 5 (was 21), no js8core-plus build 36, of them 16 confirmed real frames only v2.2.0 got (two at +4 and +5 dB). [S179]
+- **Wrong-time neighbour no longer clears a real frame (section 21, built 2026-11-30, not committed):** the candidate search cleared every bin within 4 Hz (Normal) or 8 Hz (Fast) of a stronger candidate, even one scoring at a wrong start time; 2 of 9 strong live misses were lost to it. Now cleared only within one symbol of start time. 1,420 live periods: Normal +26/-2 frames, Deep +25/-1; 48 lab sets +898/-140 frames (+0.19%), +384 whole messages; wrong frames unchanged everywhere; processor time +4.0% Normal, +6.2% Deep. [S180, S181]
 
 ## 2. Where we stand
 
@@ -3397,7 +3399,7 @@ Lead (2) of [S174]. Measured on `e63f511`; nothing built into the decoder.
 
 ## 20. A wrong callsign-hint frame in JS8Call Plus 1.0.1: a callsign heard cannot be guessed as a different callsign, and a time check (2026-11-29) [S177]
 
-**The report.** A JS8Call Plus 1.0.1 user (decoder `149b046`) had this row in the Callsigns list: `VA3OSO/P`, 5 minutes, -60 dB, 2031 Hz, -3470 ms. VA3OSO never sends as /P. His real frames sit at about +0.22 s.
+**The report.** John N0JDS, a JS8Call Plus 1.0.1 user (decoder `149b046`), reported this row in his Callsigns list: `VA3OSO/P`, 5 minutes, -60 dB, 2031 Hz, -3470 ms. VA3OSO had been heard, but did not send /P. VA3OSO's real frames sit at about +0.22 s. The first js8core-plus fix from a user's bug report.
 
 **Cause, from the code.**
 - The user had heard VA3OSO about 10 minutes earlier. So the heard-station hint "VA3OSO to anyone" was on. That hint fixes the 28 from-callsign bits.
@@ -3522,6 +3524,82 @@ Lead (2) of [S174]. Measured on `e63f511`; nothing built into the decoder.
 - Limit 400 s (Rob, 2026-11-30, `472bfac`): still failed in Debug. decoder-roundtrip passed in 202.68 s (test machine 173 s); callsign-hints was stopped at 400 s (test machine 318 s).
 - Limit 900 s (Rob, 2026-11-30): 2.8 times the test machine's 318 s; the Debug job stays under its 30-minute limit. The JS8Call-improved team's copy of `ci.yml` still says 180 s.
 - At 900 s (`dde5155`) both checks passed. GitHub Debug: callsign-hints 261.96 s, decoder-roundtrip 116.60 s. The run before (`472bfac`) took 202.68 s for roundtrip and over 400 s for callsign-hints: the same code ran 1.5 to 1.7 times slower there. GitHub's Debug speed changes that much from run to run.
+
+**Live VPS on `62168de` since 17:24:43 UTC 2026-11-30** (Rob: "put 62168de on the vps"), no count reset: the scoreboard's counts since 16:02:24 UTC 2026-11-27 now mix `3b929d4`, `d049bdf` and `62168de`.
+- **Why now.** A count of the VPS log (16:02 UTC 27 Nov to 17:13 UTC 30 Nov, 19,132 frames) found 2 wrong frames only `d049bdf` decoded, both of the kind this change stops: `VY1YV/P: 8C6 LX SNR -20` (29 Nov 06:05:00, Fast, -60 dB, DT +3.46 s; VY1YV is heard without "/P") and `W0WLY: RK1TZK/P HEARTBEAT SNR +29` (28 Nov 13:56:30, Fast, -60 dB, DT -2.97 s). Neither was replayed through `62168de`.
+- **Built** in `js8live`: `/src/ours_62168de` = `/src/ours_d049bdf` with the four files `62168de` changed (`decoder_state.hpp`, `legacy_decoder.cpp`, `callsign_hints.hpp`, `engine.cpp`) from the commit, then the `JS8_NOHINTS` test switch re-added to `engine.cpp`; checked equal to `git archive 62168de` apart from that switch. Library `/tmp/b_ours_62168de` (Release), program `/opt/js8live_ours_62168de` (`g++ -std=c++20 -O2`; the same command rebuilds `d049bdf`'s live program byte for byte). 52 s, no warnings. sha256 `c99ea795...561b`.
+- **Clip check** (`scorecard\live\replayclip.py`, real speed, the newest 5 Normal, 2 Fast and 1 Turbo clips of `scorecard\live\vps_clips\`, 68 s): `d049bdf` 5 frames, `62168de` 11; 0 lost. Gained: `SUBSPACE MODE.`, `ODD.`, `KF5NRU: KK6DZB SNR -18`, `KF5NRU: KK6DZB RR`, `WX? EM88MR 2`, `HAVE TO LOOK AGAIN.`. The Turbo `FAR TO MUCH. SO I` moved 2,051.0 → 2,051.5 Hz. The test machine `js8live` stopped (exit 137) during the first try of this check, at 17:22:19 UTC; cause not found; it was started again and the check re-run.
+- **On the VPS:** old program `bin/js8live_ours.bak-d049bdf`, page `index.html.bak-62168de`; page label "(d049bdf)" → "(62168de)" in 2 places. After the restart all 13 decoder programs ran; js8core-plus `62168de` decoded `KF8DEU:` (Slow, 17:25:00) with the release and main. Page checked in the built-in browser: "js8core-plus (62168de)".
+
+## 21. Live misses, 00:38 UTC 29 Nov to 13:38 UTC 30 Nov, sorted by cause (2026-11-30) [S179]
+
+Rob (2026-11-30): "collect the missed frames". The 206 clips the VPS saved since the last copy ([S174]) were copied to `scorecard\live\newclips3\`, with `live.jsonl` and the feed-correction log. Same method as [S174] (`scorecard\live\sort_new3.py`), with one change: the "fork build" step uses js8core-plus `62168de` (`/tmp/b_sc`) in place of `baf982b`. The "1,400-sample window" step is still the `baf982b` copy with `JS8_FLEN=1400`.
+
+**Counts.** In that time 10,591 frames counted (the page's rule); js8core-plus `d049bdf` (live on the VPS) got 10,385 and missed 206. The VPS saved a clip for all 206. Who got them: JS8Call v2.2.0 only 112, JS8Core main only 21, v3.0.3 (bug fixed) only 11, original only 6, two or more 56.
+
+| Cause | Frames | Example (UTC, speed, level) |
+|---|---:|---|
+| Likely wrong frames of v2.2.0: only v2.2.0 got it, no js8core-plus build gets it, and nothing confirms it (callsigns in no other frame; text with no frame of the same message beside it) | 53 | `aERsV9BcX4t9` (29 Nov 02:18:30, Slow, -26 dB); `HUY/8NU/567: @ALLCALL CQ OQ16` (30 Nov 02:19:20, Fast) |
+| The engine decodes before the period ends | 6 | `HELLO FROM MARVIN` (29 Nov 15:53:20, Fast, -7 dB) |
+| The same, with the period start where the live engine put it | 8 | Five `K4KUS` heartbeat replies, 30 Nov 01:02:15 to 01:24:15, -5 to -1 dB, DT +2.54 s, only v3.0.3 got them |
+| Not found: decodes offline with the tail zeroed and the live start | 36 | `W0WLY: KG0ABO HEARTBEAT SNR -12` (29 Nov 22:33:30, Normal, +1 dB, original, main and v2.2.0 got it) |
+| js8core-plus `62168de` gets it | 51 | `KB8JEP: KO4EYG HEARTBEAT SNR -15` (29 Nov 20:28:00, Fast, +5 dB); `AGREED. EFFICIENCY IS TH` (29 Nov 18:47:20, Fast, +3 dB) |
+| Only the 1,400-sample window gets it | 5 | `N3MEL: KE2DMC HEARTBEAT SNR -21` (29 Nov 09:10:15, -12 dB) |
+| Only Deep gets it | 11 | `KD8NOA: KN4LEX SNR -23` (29 Nov 13:54:30, -7 dB) |
+| No js8core-plus build gets it, confirmed real, only v2.2.0 got it | 16 | `ABLE TO STAY ON TH` (29 Nov 18:48:15, Normal, +4 dB, between frames of the same message js8core-plus `d049bdf` got live); `KO4EYG: VA3OSO HEARTBEAT SNR -04` (29 Nov 18:06:50, Fast, -9 dB) |
+| No js8core-plus build gets it, another decoder got it | 20 | `KD2UWR: @HB HEARTBEAT FN30` (29 Nov 22:01:15, -3 dB, original, main and v2.2.0 got it) |
+
+- Of the 153 that are not v2.2.0's likely wrong frames: 50 are lost on the live side, 51 js8core-plus `62168de` already gets, 5 need the 1,400-sample window, 11 need Deep, 36 no js8core-plus build gets.
+- The 1,400-sample window, the largest decoder cause in every earlier sort ([S174] 21), is down to 5: js8core-plus `62168de` re-subtracts frames at -10 dB or stronger with it ([S175]), and gets most of those.
+- "Confirmed real" (v2.2.0 only): 11 callsign frames whose callsigns appear in other frames of the log (`KR4NRV: KD2UWR HEARTBEAT SNR -17`, `KQ4EEJ: KD0MQO HEARTBEAT SNR -15` at -9 dB), and 5 text frames with frames of the same message on the same frequency 15 or 30 s away (`UR SIG LOOKS VERY`, `ALWAYS IS. ; )` at +5 dB Fast, `ABLE TO STAY ON TH` at +4 dB, `STILL TRYING TO FIGURE`, `. HOPE WE CAN`). None has another decoded frame within 60 Hz in its period. Why js8core-plus `62168de` misses frames at +4 and +5 dB with nothing near them: next part [S180].
+- The 8 start-shift frames include the five `K4KUS` frames at DT +2.54 s: offline the live build gets them at the true period start, not after the live engine's +0.05 to +0.08 s shift (start sweep `YYYY...`: lost from +0.05 s).
+- The live-side "not found" group is 36, against 10 in [S174]; they are spread over the whole time, not in one stretch.
+
+### Strong frames no js8core-plus build decodes: a wrong-time neighbour clears the real candidate (2026-11-30) [S180]
+
+The 9 frames of section 21 at -11 dB or stronger that no js8core-plus build decodes, traced (diagnostic copies of `baf982b` and `62168de`, `scorecard\live\patch_diag2.py`) and their audio searched for the sync pattern:
+
+| Frame (UTC 29-30 Nov) | Level | Sync tones found in the audio | What js8core-plus `62168de` does |
+|---|---:|---:|---|
+| `KQ4EEJ: KD0MQO HEARTBEAT SNR -15` (23:24:30, Normal, 802 Hz) | -9 dB | 21 of 21 | no candidate at its time: bin 806.25 Hz scores 150.6 at -0.62 s and clears bin 803.12 Hz, which scores 37.2 at the right time |
+| `ALWAYS IS. ; )` (18:28:20, Fast, 1670 Hz) | +5 dB | 17 of 21 | no candidate at its time: bin 1665 Hz scores 29.6 at +2.875 s and clears bin 1670 Hz, which scores 26.7 at the right time |
+| `KO4EYG: VA3OSO HEARTBEAT SNR -04` (18:06:50, Fast) | -9 dB | 18 of 21 | found, fit 18 sync matches, decode fails |
+| `ABLE TO STAY ON TH` (18:48:15, Normal) | +4 dB | 10 of 21 | found, 11 sync matches, fails: the audio itself carries a broken sync |
+| `KO4EYG: W7LPN HEARTBEAT SNR -14` (Fast) | -6 dB | 14 of 21 | not found |
+| `KB8JEP: KB1CAD HEARTBEAT SNR -16` (Fast) | -10 dB | 7 of 21 | not found |
+| `KD2UWR: @HB HEARTBEAT FN30`, `KE8SNO: KJ4HQS YES`, `-03 (20M)` | -3 to -11 dB | - | another frame on the same frequency and time decodes (+15 to +18 dB); these stay under it |
+
+**Cause of the first two.** `find_candidates` (`src\decoder\legacy_decoder.cpp`) takes the best start time of each frequency bin, then goes down the list by score and clears every bin within `az` Hz (4 Hz Normal, 8 Hz Fast) of each candidate it takes, whatever that bin's own best start time is. A neighbouring bin whose best score is at a wrong time (a sidelobe of the same strong signal, or something else) can outscore the real frame's bin and clear it. JS8Call v2.2.0's `syncjs8.f90` clears by frequency only too, with the same widths (read, not tested).
+
+**Tested** (copy of `62168de` in the test machine only, not in the repository): a neighbour bin is cleared only when its best start time is within 1 symbol (`kSecondStartMinSteps` steps) of the candidate taken. All 1,420 saved live periods (`vclips`, `vps_clips`, `newclips`, `newclips2`, `newclips3`), heard lists as live with times:
+
+| Mode | js8core-plus `62168de` | Test copy | Gained | Lost | Gained frames in the live log (another decoder got them) | Processor time |
+|---|---:|---:|---:|---:|---:|---:|
+| Normal | 4,819 | 4,843 | 26 | 2 | 16 of 26 | 794.7 s → 826.8 s (+4.0%) |
+| Deep | 4,924 | 4,948 | 25 | 1 | 16 of 25 | 1,516.9 s → 1,610.2 s (+6.2%) |
+
+- Gained include both traced frames (`ALWAYS IS. ; )`, `KQ4EEJ: KD0MQO HEARTBEAT SNR -15`), `KR4NRV: KD2UWR HEARTBEAT SNR -17` (only v2.2.0 got it live) and `KI5WTH: K8IMT HEARTBEAT SNR -22` (four decoders got it live). The 10 gained frames not in the live log are heartbeat replies between stations heard elsewhere in the log (example: `KE8SNO: VA3OSO HEARTBEAT SNR -05`, -7 dB); one of them is at -31 dB (`WA4KDN: WD4U HEARTBEAT SNR +06`).
+- Lost: `WD4U: WW8O ACK` (30 Nov 13:13:15, -4 dB, JS8Core main got it live). Both builds find it with 20 sync matches and fail the first decode; `62168de` gets it in a later try started 0.13 Hz away, from the second-start candidate the new rule no longer takes. Normal also loses `KU4B: KI5ZLP HEARTBEAT SNR +02` (-22 dB, not in the live log).
+- Noise only (1,600 files, every speed, Deep, own N0OWN and 16 made-up heard stations, with and without times): 0 wrong frames with either build.
+- Not run: the made-up heard list check, the 48 lab sets, the fixtures.
+
+**Built into js8core-plus (2026-11-30, Rob: "build it"; not committed) [S181].** `src\decoder\legacy_decoder.cpp` `find_candidates`: a neighbour bin within `az` Hz is cleared only when its best start time is within one symbol (`kSecondStartMinSteps * Mode::step_seconds`) of the candidate taken. Same rule as the test copy above (compared line by line). Built in the test machine (`/tmp/b_nk`, no warnings).
+
+- Unit tests: 19 of 19 pass (callsign-hints 29.08 s, decoder-roundtrip 9.63 s).
+- The 9 reference fixtures (`scorecard\wav0`, the files the CI checks): same 36 frames as js8core-plus `62168de`; one frame's frequency moves 0.125 Hz (`A_2_1.wav`, 556.75 to 556.875 Hz; the CI comparison allows 3 Hz).
+- Made-up heard list (`tn_out\senders_fake2_dt.txt`, 1,223 periods, Deep, times on): js8core-plus `62168de` 4,126 frames, 2 name a made-up station; this build 4,135 frames, the same 2 (`3XQ4TGD: 081OKZ SNR?`, `3XB4KGB: VZ5LYW YES`, both known before).
+- The 48 lab sets (real-style traffic, `scorecard\r[nfts]_*`, 700 messages per speed at -6 to -27 dB, plain, fading, crowded, with drift and clock offsets; Normal decoding, no heard lists). js8core-plus `62168de` changes only hint code, so its lab result is the saved `e63f511` run (`real_out\*.rs3.tsv`). Percent ± 95% range:
+
+| Speed | Frames sent | js8core-plus `62168de` frames | This build frames | Change | Gained | Lost | Wrong `62168de` | Wrong this build | Whole messages sent | `62168de` messages | This build messages | Change |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Normal | 179,264 | 110,701 (61.75% ±0.22) | 110,753 (61.78% ±0.22) | +52 (+0.05%) | 71 | 19 | 3 | 3 | 67,200 | 39,805 (59.23% ±0.37) | 39,822 (59.26% ±0.37) | +17 (+0.04%) |
+| Fast | 179,936 | 97,581 (54.23% ±0.23) | 97,775 (54.34% ±0.23) | +194 (+0.20%) | 219 | 25 | 1 | 1 | 67,200 | 34,479 (51.31% ±0.38) | 34,592 (51.48% ±0.38) | +113 (+0.33%) |
+| Turbo | 181,728 | 73,665 (40.54% ±0.23) | 74,093 (40.77% ±0.23) | +428 (+0.58%) | 501 | 73 | 1 | 1 | 67,200 | 24,977 (37.17% ±0.37) | 25,195 (37.49% ±0.37) | +218 (+0.87%) |
+| Slow | 177,952 | 117,228 (65.88% ±0.22) | 117,312 (65.92% ±0.22) | +84 (+0.07%) | 107 | 23 | 5 | 5 | 67,200 | 41,507 (61.77% ±0.37) | 41,543 (61.82% ±0.37) | +36 (+0.09%) |
+| Total | 718,880 | 399,175 (55.53% ±0.11) | 399,933 (55.63% ±0.11) | +758 (+0.19%) | 898 | 140 | 10 | 10 | 268,800 | 140,768 (52.37% ±0.19) | 141,152 (52.51% ±0.19) | +384 (+0.27%) |
+
+- No new wrong frame on any lab set (the 10 wrong are the same frames in both).
+- Lab times not measured: another container on the PC (`ft8score`, not part of this work) used about 12 cores during the run; 8 sets went 10-15% over the limit at `EST_MULT=2.0` and were re-run at `EST_MULT=3.5` (all finished). The processor-time figures are the ones above from the live periods (+4.0% Normal, +6.2% Deep).
 
 ## Sources
 
@@ -3705,3 +3783,6 @@ Lead (2) of [S174]. Measured on `e63f511`; nothing built into the decoder.
 | S177 | Hint callsign fix (a callsign heard cannot be guessed as a different callsign) and time check, 2026-11-29: user report screenshot from JS8Call Plus 1.0.1 (Rob); code read: `src\engine\callsign_hints.hpp`, `src\protocol\varicode_frames.cpp`, `varicode_callsign.cpp`, `src\engine\clock_math.hpp`, JS8Call Plus `JS8_Mode\Detector.cpp`, `JS8_Main\DriftingDateTime.h`, `JS8_Mainwindow\processDecodeEvent.cpp`, `JS8_Mode\JS8.cpp`; test machine `js8live` (stopped after) with `/tmp/b_ours_rs3` (`e63f511`), `/tmp/b_ht` (this change), `/tmp/b_ht2` (with the same-period shift), debug copy `/tmp/b_dbg` (`scorecard\live\patch_htdbg.py`); scripts `scorecard\live\make_senders_dt.py`, `clip_ab.py` (`HEARD_DT=1`), `ht_check.py`, `fake_check.py`, `noise_hint.py`, `clip_cpu_multi.py`, `patch_hinttest.py`, `tools\reference\compare_wav_results.py`; results `scorecard\live\tn_out\ht_normal.jsonl`, `ht_deep.jsonl`, `htp_normal.jsonl`, `ht2_normal.jsonl`, `ht2_deep.jsonl`, `fk_old.jsonl`, `fk_new.jsonl`, 1 s build `/tmp/b_h1`: `h1_normal.jsonl`, `h1_deep.jsonl`, `fk_h1.jsonl`, heard lists `senders_dt.txt`, `senders_fake2_dt.txt`; stroked-callsign build `/tmp/b_sc` (code read: `varicode_frames.cpp` line 383, `pack_alphanumeric50`, `pack_compound_frame`; `scorecard\live\patch_hinttest2.py`, `noise_hint.py` with `STROKED=1`): `sc_normal.jsonl`, `sc_deep.jsonl`, `fk_sc.jsonl`, `st_sc.jsonl`, heard list `senders_stroke16.txt` | Run and counted |
 | S163 | PR #10 second review, 2026-11-27/28: punk-kaos's comment https://github.com/JS8Call-improved/JS8Core/pull/10#issuecomment-7229719110 (read through the GitHub API, 22:54 UTC); upstream `c4c6f53` (`git archive`); branch `spread-reading` worktree `scorecard\pr5-spread`; test machine `js8rv2` (Ubuntu 24.04, removed after) with builds `c4up` (upstream), `rv2` (retry last, old OSD limits, plus `patch_osdlog.py`), `rv3` (final, measured), `rv4` (final code with the smaller diff, compared with `rv3` by `cmp`); scripts, logs and summaries in `scorecard\pr5-review2-2026-11-27\` (`chain1.out`, `chain2.out`, `calib1.txt`, `check4.out`, `ci3.out`, `ci_rest.out`, `count*.txt`, `sum*.txt`, `gl*.txt`, `fade2.txt`, `cpusum2.txt`); 48 real-traffic sets and fading/noise sets in `scorecard\` as in [S152] and [S155] | Run and checked |
 | S178 | PR #10 third review, 2026-11-29: punk-kaos's comment 7260430028 on https://github.com/JS8Call-improved/JS8Core/pull/10 (18:22 UTC); upstream `c4c6f53`; branch `spread-reading` worktree `scorecard\pr5-spread`; test machine `js8r3` (Ubuntu 24.04, GCC 13.3.0, glibc 2.39) with builds `c4up` (upstream), `rv5` (stage), `rv5L` (`rv5` plus OSD log, same frames); sets `scorecard\v2sets\`, zips `scorecard\v2zips\`; scripts and outputs in `scorecard\pr5-review3-2026-11-29\` | Run and checked |
+| S179 | Live misses 29-30 Nov, 2026-11-30: VPS `results/live.jsonl` (14:30 UTC 30 Nov copy), 206 clips and the feed-correction log copied to `scorecard\live\newclips3\`; `scorecard\live\sort_new3.py` (copy of `sort_new.py`, fork step `/tmp/b_sc` = `62168de`), `sort3_sum.py`, `sort3_v220.py`; result `scorecard\live\tn_out\sort3.jsonl`; test machine `js8live` (stopped after) | Run and counted |
+| S180 | Strong missed frames and the neighbour clearing, 2026-11-30: `src\decoder\legacy_decoder.cpp` `find_candidates` read; JS8Call v2.2.0 `lib/js8/syncjs8.f90` and `js8a_params.f90`/`js8b_params.f90` read (`/src/v220` in the test machine, not run); test machine `js8live` (stopped after): diagnostic copies `/tmp/b_bd` (`62168de`), `/tmp/b_kpd` (test), test copy `/tmp/b_kp`; scripts in the session scratchpad (sync search, score recompute); `/tmp/clip_ab3.py` and `/tmp/cpu3.py` (`clip_ab.py`, `clip_cpu_multi.py` plus `newclips3`), heard list `scorecard\live\tn_out\senders_dt3.txt`, `ht_check.py`, `noise_hint.py`; result `scorecard\live\tn_out\kp_all.jsonl` | Run and counted |
+| S181 | Neighbour-clearing rule built into js8core-plus, 2026-11-30 (not committed): `src\decoder\legacy_decoder.cpp`; test machine `js8live` (stopped after), build `/tmp/b_nk`, ctest; fixtures `scorecard\wav0` with `--records` against `/tmp/b_sc` (`62168de`); `scorecard\live\clip_ab.py` + `fake_check.py`, result `scorecard\live\tn_out\fk_nk.jsonl` (`62168de`: `fk_sc.jsonl`); `scorecard\.real_dec.py nk`, `scorecard\.nk_lab_sum.py rs3 nk`, results `scorecard\real_out\*.nk.tsv` | Run and counted |

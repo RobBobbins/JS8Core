@@ -1095,9 +1095,15 @@ std::vector<Candidate> ChannelDecoder<Mode>::find_candidates(int low_hz,
     if (candidate.score < max_sync_) selected.push_back(candidate);
     if (selected.size() >= kMaxCandidates) break;
 
+    // A neighbour is cleared only when its best start time is within one
+    // symbol of this candidate's. A neighbour whose best start is elsewhere
+    // is another frame, or a frame this candidate's wrong-time score would
+    // otherwise hide.
+    float const same_start = kSecondStartMinSteps * Mode::step_seconds;
     for (std::size_t other = 0; other < entries.size(); ++other) {
       if (!removed[other] &&
-          std::abs(entries[other].frequency - candidate.frequency) <= Mode::az) {
+          std::abs(entries[other].frequency - candidate.frequency) <= Mode::az &&
+          std::abs(entries[other].offset - candidate.offset) < same_start) {
         removed[other] = 1;
       }
     }
