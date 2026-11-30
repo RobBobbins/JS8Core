@@ -3521,6 +3521,7 @@ Lead (2) of [S174]. Measured on `e63f511`; nothing built into the decoder.
 - In Release the test machine runs at about GitHub's speed: callsign-hints took 26.4 s there, against 26.17 s on GitHub. In Debug GitHub is slower (below).
 - Limit 400 s (Rob, 2026-11-30, `472bfac`): still failed in Debug. decoder-roundtrip passed in 202.68 s (test machine 173 s); callsign-hints was stopped at 400 s (test machine 318 s).
 - Limit 900 s (Rob, 2026-11-30): 2.8 times the test machine's 318 s; the Debug job stays under its 30-minute limit. The JS8Call-improved team's copy of `ci.yml` still says 180 s.
+- At 900 s (`dde5155`) both checks passed. GitHub Debug: callsign-hints 261.96 s, decoder-roundtrip 116.60 s. The run before (`472bfac`) took 202.68 s for roundtrip and over 400 s for callsign-hints: the same code ran 1.5 to 1.7 times slower there. GitHub's Debug speed changes that much from run to run.
 
 ## Sources
 
