@@ -3511,6 +3511,16 @@ Lead (2) of [S174]. Measured on `e63f511`; nothing built into the decoder.
 
 **Found, not changed.** `CallsignHints::note` takes the plain callsign of a type 2 frame (CompoundDirected) as a heard sender, but that slot holds the to-station. This was there before these changes.
 
+**Fork checks after the push of `62168de`.** "JS8Core versus desktop decoder" passed. "JS8Core native regression tests" passed in Release but failed in Debug: two tests went over the 180 s per-test limit (`ctest --timeout 180`, `.github\workflows\ci.yml`). No test failed on its results.
+
+| Test | GitHub Release, `baf982b` | GitHub Release, `62168de` | GitHub Debug, `baf982b` | Test machine Debug, `62168de` | Cause |
+|---|---:|---:|---:|---:|---|
+| `js8core-callsign-hints` | 4.57 s | 26.17 s | 65 s | 318 s | The new time-check and stroked-call tests: 172 decodes, against 44 before |
+| `js8core-decoder-roundtrip` | 4.97 s | 9.65 s | 90 s | 173 s | The re-subtraction of `e63f511` (test machine Release: 6.6 s before, 8.9 s after; this change adds nothing) |
+
+- The test machine runs at about GitHub's speed: callsign-hints in Release took 26.4 s there, against 26.17 s on GitHub.
+- The fork's limit was raised to 400 s (Rob, 2026-11-30): 21% room for callsign-hints. The JS8Call-improved team's copy of `ci.yml` still says 180 s.
+
 ## Sources
 
 | ID | Source | How far I checked it |
