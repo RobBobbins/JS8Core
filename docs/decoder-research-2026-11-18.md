@@ -59,6 +59,8 @@ Where the js8core-new decoder stands against the best published decoder, and wha
 - **Live misses 29-30 Nov sorted (section 21):** 206 frames js8core-plus `d049bdf` (live) missed of 10,591; 53 likely wrong frames of v2.2.0; of the other 153 js8core-plus `62168de` gets 51, 50 are lost on the live side, Deep 11, the 1,400-sample window 5 (was 21), no js8core-plus build 36, of them 16 confirmed real frames only v2.2.0 got (two at +4 and +5 dB). [S179]
 - **Wrong-time neighbour no longer clears a real frame (section 21, built 2026-11-30, not committed):** the candidate search cleared every bin within 4 Hz (Normal) or 8 Hz (Fast) of a stronger candidate, even one scoring at a wrong start time; 2 of 9 strong live misses were lost to it. Now cleared only within one symbol of start time. 1,420 live periods: Normal +26/-2 frames, Deep +25/-1; 48 lab sets +898/-140 frames (+0.19%), +384 whole messages; wrong frames unchanged everywhere; processor time +4.0% Normal, +6.2% Deep. [S180, S181]
 - **Live misses that a 1 ms start shift decides (section 22, built 2026-11-30, not committed):** the 36 "not found on the live side" misses come and go with where the period starts, repeating every 5 ms, because a decoded frame is subtracted at its time rounded to 5 ms. Test copy subtracting at the nearest sample: 1,420 live periods Normal +72 frames (+1.49%), Deep +80 (+1.62%); 48 lab sets no change; wrong frames unchanged or fewer; processor time +2.3% Normal, +0.9% Deep. [S182]
+- **The 29-30 Nov live misses decoded again with js8core-plus `f28d30c`, and what it still misses traced (section 23, 2026-11-30), reading and counting, nothing built:** of the 154 real frames js8core-plus `d049bdf` missed live, `f28d30c` decodes 115 offline (12 of the 36 no js8core-plus build got before); 39 are left, 12 of them Deep gets. In the live view (tail cut where the engine decodes, live start shift) it gets 9 of the 14 live-side frames; the 5 left are one station 2.54 s late. All 39 are found by the candidate search: 38 have a decode attempt at the right time and frequency and fail in decoding. 18 of the 38 have a dead start or end: a stretch of 5 to 44 symbols where the frame is not in the audio, while the rest reads nearly all right. JS8Call cuts the first symbols when a transmission starts late, and the frame's second half carries the whole message. With the decoder told which symbols are dead, Normal decodes 10 of the 38 and Deep 22 (Deep today 12); none of the 38 unconfirmed frames only JS8Call v2.2.0 got decodes that way. A decoder that finds the dead part itself is not built or tested. [S184] [S185]
+- **Dead-start test (section 24, 2026-11-30), test copy only, nothing built:** a yes/no rule for "this symbol is dead" does not work on weak frames. Tested instead: a candidate that fails every try is tried once more with each data symbol's reading weighted by the signal strength around it (a dead stretch counts for almost nothing). Without callsign hints in that retry, all 1,420 saved live periods: Normal 4,915 → 4,928 frames (+13, +0.26%), Deep 5,028 → 5,035 (+7), 0 lost, 0 wrong frames on the made-up heard list and on noise; 48 lab sets 399,933 → 400,369 right frames (+0.11%, 443 gained, 7 lost), whole messages +197, wrong frames 10 → 12; processor time +3.2% in Normal, +1.7% in Deep. With hints in the retry: Normal +25, Deep +15, but 2 of the 25 gained frames name a callsign seen nowhere else and the made-up heard list gives 1 wrong frame. [S186]
 
 ## 2. Where we stand
 
@@ -3646,6 +3648,178 @@ Each of the 36 periods decoded offline with the start moved 0 to 39 ms in 1 ms s
 - All 1,420 saved live periods, Normal: the same frames as the test copy in every period (`scorecard\live\tn_out\xs_all.jsonl`), so the checks above stand for this build.
 - Counting note: the totals first written for the test copy (4,860 to 4,931, +71, +1.46%; Deep 4,965 to 5,045) counted a frame twice when it was decoded twice in one period; the table now counts each once.
 
+**Live VPS on `f28d30c` since 21:18:42 UTC 2026-11-30, counts reset** (Rob: "update the vps and reset the stats"): reset line in `results/live.jsonl` at 21:18:42 UTC; the scoreboard counts from 21:18 UTC 30 Nov (earlier frames stay in the file). Brings `e515ba6` (a wrong-time neighbour no longer clears a real frame) and `f28d30c` (decoded frames subtracted at the nearest sample) live; only `src\decoder\legacy_decoder.cpp` differs from `62168de`.
+- Built in `js8live` after both fork CI checks on `f28d30c` passed: `/src/ours_f28d30c` = `/src/ours_62168de` with `legacy_decoder.cpp` from the commit; checked equal to the working tree at `f28d30c` apart from the `JS8_NOHINTS` test switch in `engine.cpp`. Library `/tmp/b_ours_f28d30c`, program `/opt/js8live_ours_f28d30c` (`g++ -std=c++20 -O2 -pthread`, the same command rebuilds `62168de`'s live program byte for byte), sha256 `32fbf19d...1d2e`.
+- Replay check (`nf_replay.py`, the 36 "not found" clips of section 21 at real speed): 30 of 36 (`d049bdf`'s live program: 16).
+- On the VPS: old program `bin/js8live_ours.bak-62168de`, page `index.html.bak-f28d30c`; page label "(62168de)" to "(f28d30c)" in 2 places; started at 21:18:50 UTC on W3HFU (7,078 kHz); first js8core-plus frame after the reset `40F` (Normal, 21:18:45 period). Page checked in the built-in browser: "js8core-plus (f28d30c)", counts 0 since 21:18 UTC.
+
+## 23. The 29-30 Nov live misses decoded again with js8core-plus `f28d30c`, and the frames it still misses traced (2026-11-30) [S184] [S185]
+
+Rob (2026-11-30): "do 1 and 2": (1) decode the 206 saved clips of section 21 again with js8core-plus `f28d30c`, (2) trace the frames it still misses. Reading and counting only; nothing in `src` changed.
+
+### The 206 clips decoded with `f28d30c` [S184]
+
+Each frame's whole period cut from its clip, decoded offline by js8core-plus `f28d30c` (`/tmp/b_ours_f28d30c`, `legacy_decoder.cpp` checked equal to the commit by sha256), heard list as in section 21 (`scorecard\live\sort_f28.py`, run 48 s). "Cause" is section 21's cause for js8core-plus `d049bdf`.
+
+| Section 21 cause | Frames | `f28d30c` Normal decodes | `f28d30c` Deep decodes |
+|---|---:|---:|---:|
+| The engine decodes before the period ends | 6 | 6 | 6 |
+| The same, with the period start where the live engine put it | 8 | 8 | 8 |
+| Not found on the live side | 36 | 36 | 36 |
+| js8core-plus `62168de` gets it | 51 | 49 | 49 |
+| Only the 1,400-sample window gets it | 5 | 3 | 4 |
+| Only Deep gets it | 11 | 0 | 11 |
+| No js8core-plus build gets it, confirmed real, only v2.2.0 got it | 16 | 4 | 4 |
+| No js8core-plus build gets it, another decoder got it | 20 | 8 | 8 |
+| Likely wrong frames of v2.2.0 | 53 | 1 | 1 |
+| Total | 206 | 115 | 127 |
+
+- Of the 36 frames no js8core-plus build got, `f28d30c` gets 12: `ALWAYS IS. ; )` (+5 dB, Fast), `KQ4EEJ: KD0MQO HEARTBEAT SNR -15`, `KR4NRV: KD2UWR HEARTBEAT SNR -17`, `. HOPE WE CAN`, and 8 another decoder got, among them the three that sat under a frame 15 to 18 dB stronger on the same frequency (`KD2UWR: @HB HEARTBEAT FN30`, `KE8SNO: KJ4HQS YES`, `-03 (20M)`).
+- One of the 53 "likely wrong frames of v2.2.0" is real: `WW8O> MUF` (30 Nov 12:23:30, Fast, -22 dB); `f28d30c` decodes it. Real frames missed live are therefore 154, not 153.
+- Lost against js8core-plus `62168de`: `WD4U: WW8O ACK` (known, [S180]) and `KI4HDU: N8DAW HEARTBEAT SNR -13` (-27 dB, the original got it live).
+- **Left: 39 real frames `f28d30c` Normal misses offline** (154 less 115): 12 Deep gets, 27 no mode gets.
+- Live view (tail zeroed where the live engine decodes, period start moved by the live shift), the 14 live-side frames of the first two rows: `f28d30c` decodes 9. The 5 it misses are the `K4KUS` heartbeat replies at DT +2.54 s (30 Nov 01:02:15 to 01:24:15). The 6 "engine decodes before the period ends" frames all decode in the live view now.
+- In the same 197 periods, 7 frames js8core-plus `d049bdf` decoded live do not decode in this offline run of `f28d30c`. 5 of them no build decodes offline (`d049bdf`, `62168de`, `f28d30c`, with or without the heard list): the live run's own conditions. 2 `62168de` decodes with the heard list and `f28d30c` does not: `K4EXA: W4CAT SNR -14` (-29 dB) and `KM4PVB: KI5WTH HEARTBEAT SNR -04` (-13 dB).
+
+### The 39 frames traced [S185]
+
+**Method.** The missed frame is known from the decoder that got it, so its 79 tones are known (`legacy_encode`, the 8 frame types tried, the best kept). A diagnostic copy of `f28d30c` (`scorecard\live\patch_ora.py`, `/tmp/b_f28ora`, test machine only) prints for every decode attempt within 5 Hz of the frame: sync matches, and for each of the 79 symbols whether the strongest of the 8 tones is the tone sent ("read right"; noise alone reads 1 symbol in 8 right), and how many of the 174 bits the one-tone reading gets wrong before error correction ("wrong bits"). Check of the method on the 115 frames `f28d30c` decodes: the best-fitting type is the decoded type for 114. A first try that measured the raw audio (`frame_probe.cpp`) was dropped: stronger neighbours misled it.
+
+**All 39 are found.** 38 have a candidate and a decode attempt at the frame's time and frequency; they fail in decoding. The 39th, `KO4EYG: W7LPN HEARTBEAT SNR -14` (29 Nov 23:48:10, Fast, -6 dB), has its attempt 5 Hz below the frequency the original and v2.2.0 report; there the first two thirds read right and the last third wrong. Not traced further.
+
+| Wrong bits of 174 at the attempt | The 115 frames `f28d30c` decodes | The 38 it misses |
+|---|---:|---:|
+| 0 to 9 | 18 | 0 |
+| 10 to 19 | 35 | 3 |
+| 20 to 29 | 40 | 17 |
+| 30 to 39 | 16 | 16 |
+| 40 to 49 | 4 | 2 |
+| 60 to 69 | 2 | 0 |
+
+**Dead stretches.** In many of the 38 the wrong symbols are not spread over the frame: one stretch is dead and the rest reads nearly all right. Symbol maps (1 = read right; the 5 groups are sync, 29 check symbols, sync, 29 message symbols, sync):
+
+| Frame | Map |
+|---|---|
+| `KI5AXG: NW9F HEARTBEAT SNR -02` (30 Nov 03:41:15, Normal, -14 dB, only v2.2.0 got it) | `0000010 11000010000100100001000010000 0000011 11111111111111111111111111111 1111111` |
+| `KQ4TGD: K1JOP HEARTBEAT SNR -07` (29 Nov 19:38:00, Normal, -16 dB, only v3.0.3) | `1000000 00000000010000010000111111111 1111111 11111111111111111111111111111 1111111` |
+| `KU4B: W7LPN HEARTBEAT SNR -17` (30 Nov 10:03:00, Normal, -17 dB, only v2.2.0) | `0000000 00000000000011111111111111111 1111111 11011011111111111101101110100 1111111` |
+| `NT5DF: K8IMT HEARTBEAT SNR -10` (30 Nov 09:29:15, Normal, -17 dB, only v2.2.0; Deep gets it) | `1111111 11111111101111111111111111101 1111111 11111110110101011110110000000 0000011` |
+| `ABLE TO STAY ON TH` (29 Nov 18:48:15, Normal, +4 dB, only v2.2.0) | `0010000 00111111111111111111111111111 1110110 11010101001111000001010100100 0011111` |
+
+Rule used for counting: a "start gap" is the longest stretch from the first symbol in which at most a quarter of the symbols read right, when the symbols after it read 60% right or more; an "end gap" the same from the last symbol backwards. Gaps of 5 to 9 symbols can be chance in a weak frame; 10 or more cannot.
+
+| The 38 frames | Frames |
+|---|---:|
+| Start or end gap of 10 or more symbols | 13 (start 8, end 4, both 1; longest start 44 symbols, longest end 25) |
+| Start or end gap of 5 to 9 symbols | 5 |
+| No start or end gap | 20 (11 of them have a dead stretch of 6 or more symbols inside the frame) |
+
+**Why a frame's start is missing.** JS8Call starts a late transmission part-way through the frame: the first symbols are never sent. JS8Call Plus `JS8_Mode\Modulator.cpp` lines 102 to 106 ("Starting ... ms late into transmission, cutting away initial symbol(s)", `m_ic = (periodOffsetMS - startDelayMS) * FRAME_RATE / MS_PER_SEC`); JS8Call v2.2.0 `Modulator.cpp` line 102 does the same. In the frame, symbols 7 to 35 carry the 87 check bits and symbols 43 to 71 the 87 message bits (75 plus the 12 CRC bits) (`legacy_encode`, `src\decoder\legacy_decoder.cpp`): a frame that starts late still carries its whole message. Not checked: how much of the dead starts is late starts and how much is something else at the sender or on the path. One chat seen: of the 11 frames at 1,662 to 1,672 Hz with DT -0.50 to -0.60 s (18:06 to 19:42 UTC 29 Nov, `THIS GIVES ME FLEXIBILITY`, `MY CLUB. LONG`, `ABLE TO STAY ON TH`, `SENTENCE MEANS A LOT`), 7 lack their first 9 to 11 symbols and 4 are whole. Two frames of one period (18:06:45) have dead starts that end at different times (1.4 s and 2.6 s into the period), so the cause is not a hole in the received audio.
+
+**How common.** Every frame any decoder got live in the 197 periods of the 206 clips, same speed as the clip (`scorecard\live\ora_all.py`): 780 frames, 52 of them only v2.2.0 got and nothing confirms, 728 real, 727 with a measured attempt. These are periods in which the live build missed a frame, so the shares are not those of all traffic.
+
+| Longer of the start gap and end gap | Real frames | `f28d30c` Normal decodes | Misses |
+|---|---:|---:|---:|
+| Under 5 symbols | 554 | 530 | 24 |
+| 5 to 9 | 87 | 81 | 6 |
+| 10 to 19 | 59 | 52 | 7 |
+| 20 to 29 | 18 | 13 | 5 |
+| 30 or more | 9 | 6 | 3 |
+
+- Start gap of 10 or more: 53 of 727 (7.3%), 43 decoded. 36 of the 53 are heartbeat replies, the same share as all frames (490 of 727).
+- End gap of 10 or more: 35, 29 decoded. 21 of the 35 are frames 2.0 s or more late (station clock): the frame runs past the 14.06 s the decoder reads. All 21 decode.
+
+**What the decoders do with a dead start.** js8core-plus reads the dead symbols as data at full weight. Its passes 3 and 4 set the readings of the first 8 and the first 16 check symbols to zero, for belief propagation only; the last try (pass 8) runs on the reading without zeros (`attempt_decode`, the pass loop). JS8Call v2.2.0 has the same two passes and runs its last try on the zeroed reading in each (`lib/js8/js8dec.f90` lines 360 to 395; read, not run).
+
+**Cause check: the decoder told which symbols are dead.** Test machine only (`scorecard\live\patch_erase.py`, `/tmp/b_f28er`, `erase_run.py`): for attempts on the known frame the one-tone readings of the dead symbols are set to zero before scaling, so passes 1 to 5 and the last try of pass 8 run on them; the 3-tone, 2-tone and spread readings are unchanged. The dead symbols come from the known frame's map, which a real decoder does not have.
+
+| The 38 frames | Frames | Told the start/end gap: Normal | Deep | Told the gap and dead stretches inside: Normal | Deep | `f28d30c` Deep today |
+|---|---:|---:|---:|---:|---:|---:|
+| Gap of 10 or more | 13 | 3 | 7 | 4 | 9 | 4 |
+| Gap of 5 to 9 | 5 | 0 | 0 | 2 | 3 | 0 |
+| No gap | 20 | 0 | 8 | 4 | 10 | 8 |
+| Total | 38 | 3 | 15 | 10 | 22 | 12 |
+
+- Told everything, Normal decodes 10 of the 38 it misses today and Deep 22 (10 more than Deep today). Examples Normal then decodes: `KQ4TGD: K1JOP HEARTBEAT SNR -07`, `KU4B: W7LPN HEARTBEAT SNR -17`, `ABLE TO STAY ON TH`, `KD6FLM: W4CAT SNR +02`, `STILL TRYING TO FIGURE`.
+- Frames with 38 and 44 dead symbols (`KU4B: KM6UGZ HEARTBEAT SNR -02`, `KI5AXG: NW9F HEARTBEAT SNR -02`) decode only in Deep when told.
+- The 38 unconfirmed frames only v2.2.0 got that have a measured attempt: none decodes when told, Normal or Deep. 11 of them show a "start gap" of 10 or more by the rule, with a median 18 of 29 message symbols and 14 of 29 check symbols matching the frame v2.2.0 printed: what a decode resting on the second half and the CRC alone looks like (reading, not tested). With the first half zeroed only the 12 CRC bits check a result; that is the wrong-frame risk of any change in this direction.
+- Not decoded even when told (16 of 38 in Deep): among them `WD4U: WW8O ACK` (-4 dB, 25 wrong bits, no dead stretch by the rules), `KO4EYG: VA3OSO HEARTBEAT SNR -04` (Fast, -9 dB, 18 sync matches, 28 wrong bits), `WN3Q: KC7IMD RR` (last 25 symbols dead, 42 wrong bits).
+
+**Not done.** A decoder that finds the dead part itself (from the frame's own signal level per symbol) is not built or tested; what it gains, what it costs in processor time and how many wrong frames it lets through are not known. Not checked: whether the frames no decoder gets ([S174]: 69 candidates with 14 to 16 sync matches in 639 clips) include dead-start frames; a dead first sync block leaves at most 14 of 21 sync matches.
+
+## 24. Dead-start test: a retry on readings weighted by local signal strength (2026-11-30) [S186]
+
+Rob (2026-11-30): "run the dead-start test". A test copy in the test machine only; nothing in `src` changed.
+
+**Research.** Marking unreliable tone symbols from the receiver's own outputs is Viterbi's ratio threshold test: a symbol is erased when its largest tone output is not far enough above the second largest. The published results are for hard-decision Reed-Solomon codes on frequency-hopping links (search summaries only, as in [S153]; the papers not read in full). Nothing found for a soft-decision LDPC decoder, and nothing on late-started frames. JS8Call v2.2.0's own answer is the two zeroing passes with its last try on the zeroed reading (section 23).
+
+**Finding the dead part blind, measured first.** Per symbol, the ratio largest/second-largest tone and the share of the largest tone in the 8, printed by a second diagnostic copy (`patch_orb.py`) for the 718 real frames of section 23 with a known map (3,635 dead symbols of 56,722). A threshold on either measure, averaged over 5 to 9 symbols, does not find the dead parts of weak frames: the setting that finds half the dead symbols (share under 0.28 over 7 symbols, runs of 7 or more) also marks 2,812 live symbols and 46 of the 425 frames with no dead part; the best rule set against the frame's own level finds 60% of the dead symbols in 6 of the 10 frames that section 23's told decoder gained in Normal, and marks 209 of the 425 frames with no dead part. Live symbols of a weak frame look like noise one at a time (share: dead median 0.24, live lowest tenth 0.25).
+
+**What was tested instead: a weight, not a yes/no.** A candidate of the main passes that fails every try is tried once more with each data symbol's one-tone readings multiplied by a weight for the local signal strength: the power of the strongest tone less 5 times the mean power of the other 7 (zero on average for noise), averaged over 7 symbols, square root taken, divided by the frame's own level (the value 75% of its symbols stay under), capped at 1. A dead stretch gets a weight near zero; a frame with even strength is left nearly as it was. The retry runs only for candidates with 9 or more sync matches, at least 6 symbols under weight 0.5 and at least 24 of the 58 data symbols at 0.5 or more; it runs belief propagation (passes 1 to 5) and the one-tone last try (pass 8), not the 3-tone, 2-tone and spread readings. Two variants: with the callsign-hint tries in the retry, and without. `scorecard\live\patch_ds.py`, builds `/tmp/b_wds` (test) and `/tmp/b_xs` (js8core-plus `f28d30c`).
+
+The settings (factor 5, 9 sync matches, 24 live symbols) were picked on the 197 periods of the 206 clips (`ds_run.py`, 28 settings, Normal, hints in the retry). Frames gained there by factor: 2.5: 3; 3.6: 7; 5: 11; 6: 7; 7: 11; 8: 8; 10: 12, of which 3 name callsigns seen nowhere (`KD2UWR: OJ1QFP/P HEARTBEAT SNR -05`, `KB1MCT: J4QBQ/P HEARTBEAT SNR +25`, `WD4U: AO3 PD HEARTBEAT SNR -10`), with 1 frame lost. Hard zeroing (weight under 0.3 to zero, the others unchanged) gained 9 at factor 5 and 5 at 3.6. These are small counts; differences of 2 or 3 frames between settings are within chance. No retry at 7 or 8 sync matches decoded anything (5,042 retries, 0 frames). The retries that decoded had 23 to 47 live data symbols: most gains are frames with about half their tones dead.
+
+**Results**, all 1,420 saved live periods, heard lists as live with times (`clip_ab3.py`), each frame counted once per period. The control run gives the same frames as [S183]'s saved run in all 1,420 periods.
+
+| | js8core-plus `f28d30c` | Test, hints in the retry | Test, no hints in the retry |
+|---|---:|---:|---:|
+| Normal, frames | 4,915 | 4,940 (+25, +0.51%) | 4,928 (+13, +0.26%) |
+| Normal, lost | - | 0 | 0 |
+| Deep, frames | 5,028 | 5,043 (+15, +0.30%) | 5,035 (+7, +0.14%) |
+| Deep, lost | - | 0 | 0 |
+| Normal gains another decoder got live | - | 11 | 8 |
+| Normal gains not live, both callsigns in 2 or more other live frames | - | 11 | 4 |
+| Normal gains with a callsign seen nowhere else | - | 2 (`KI4HDU: FF5GYC SNR +08`, -32 dB; `W3WON: W3UMA SNR +01`, -29 dB) | 0 |
+| Normal gains with no callsign to check | - | 1 (`-03 (15S)`) | 1 (`-03 (15S)`) |
+| Of the 39 real frames of section 23, Normal decodes | 0 | 8 | 6 |
+| Same, Deep | 12 | 16 | 15 |
+| Made-up heard list (1,223 periods, Deep, times on): frames naming a made-up station | 0 of 4,187 | 1 of 4,195 (`3XI5ZLP: J12LOK/P SNR -30`) | 0 of 4,194 |
+| Noise only (1,600 files, every speed, Deep, made-up heard list with and without times) | 0 wrong | 0 wrong | 0 wrong |
+| Processor time, 1,420 periods, Normal | 1,165.1 s | not measured | 1,202.8 s (+3.2%) |
+| Processor time, 1,420 periods, Deep | 1,661.1 s | not measured | 1,689.9 s (+1.7%) |
+
+Processor seconds are higher than in [S182] (612.8 s Normal for the same build) because another container on the PC (`ft8score`, not part of this work) held all 24 cores during these runs; each pair was measured in one run under the same load, so the percentages stand and the seconds do not compare with earlier tables. Two processor-time runs with all four programs in one go stopped at their limits (990 s and 770 s) with no result; Normal and Deep were then run one after the other (397 s and 493 s).
+
+The 48 lab sets (real-style traffic, no heard lists, so the two variants are the same decoder there; Normal mode; control = the saved run of [S182]'s test copy, the same decoding as `f28d30c`):
+
+| Speed | Frames sent | `f28d30c` right | Test right | Gained | Lost | Wrong `f28d30c` | Wrong test | Whole messages `f28d30c` | Whole messages test |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Normal | 179,264 | 110,759 | 110,841 (+0.07%) | 82 | 0 | 3 | 3 | 39,827 | 39,864 |
+| Fast | 179,936 | 97,772 | 97,867 (+0.10%) | 95 | 0 | 1 | 2 | 34,588 | 34,630 |
+| Turbo | 181,728 | 74,080 | 74,219 (+0.19%) | 139 | 0 | 1 | 2 | 25,190 | 25,254 |
+| Slow | 177,952 | 117,322 | 117,442 (+0.10%) | 127 | 7 | 5 | 5 | 41,541 | 41,595 |
+| Total | 718,880 | 399,933 | 400,369 (+0.11%) | 443 | 7 | 10 | 12 | 141,146 | 141,343 (+0.14%) |
+
+- 2 new wrong frames in the lab: one in `rf_crowd_d` (Fast, crowded, with drift; `S-18_49.wav`), one in `rt_crowd_c` (Turbo, crowded, with clock offsets; `S-06_95.wav`). Both come from the retry. The Fast one: 37 signals in the file, the candidate had 16 sync matches, 44 of 79 symbols under weight 0.5 and 27 live data symbols, reported at -34 dB, quality 0.38. The Turbo one: 9 sync matches, 19 symbols under 0.5, 46 live data symbols, -27 dB, quality 0.40. Per frame gained the retry is far more likely to be wrong than the decoder as a whole (2 wrong for 443 gained, against 10 wrong in 399,933 right); a floor of 30 live data symbols would have stopped the first and, on the 197 periods the settings were picked on, cost 3 of 11 gained frames. Which pass of the retry accepted them (belief propagation or the last try) was not traced.
+- The lab run took 74 minutes in two parts (the PC was also running another container, `ft8score`, and for part of the time the processor-time run): the first part stopped at its 66-minute limit with 41 sets done, the 7 missing Turbo sets were run after it; every set finished inside its own limit.
+
+- All gains are Normal speed (the clips are mostly Normal). The 13 Normal gains without hints: 7 in the 197 periods the settings were picked on (29-30 Nov) and 6 in the other 1,223 periods (24 to 28 Nov). The 8 that were decoded live were decoded by v2.2.0 only. Examples: `KI5AXG: NW9F HEARTBEAT SNR -02` (first 44 symbols dead), `KU4B: KM6UGZ HEARTBEAT SNR -02` (38 dead), `KF0DRT: KQ4BRB SNR +02`, `KD0MQO: NO1ZE HEARTBEAT SNR -08` (29 Nov 21:39:30, -16 dB, no decoder got it live).
+- With hints in the retry the weighted reading leaves too little to check a hint's guess: 2 of the 25 gained frames name a callsign seen in no other live frame, and the made-up list gives 1 wrong frame where `f28d30c` gives none. The 12 frames only the hint variant gains include real ones (`KU4B: W7LPN HEARTBEAT SNR -17`, `KI5WTH: W7IDU HEARTBEAT SNR -20`); a hint retry limited to frames with more live symbols was not tested.
+- Against section 23's told decoder (10 of 38 in Normal): the blind retry without hints gets 6 of the 39, and not the same ones (`KU4B: KM6UGZ` and `KI5AXG: NW9F`, which the told decoder got only in Deep; not `KQ4TGD: K1JOP HEARTBEAT SNR -07` or `ABLE TO STAY ON TH`).
+- Found on the way: the test machine's `/src/ours_*` copies hold an old `tools\wav_decode_test.cpp` that ignores the `CALL@dt` times of the heard list (the live programs do not use that file). Section 23's counts were made with it and names-only lists; re-run with the right program (`/tmp/b_xs`), all 206 frames give the same result (115 / 127 / 45).
+
+## 25. Decode time and processor use: `f28d30c` against the original and v3.0.3 (2026-12-01) [S187]
+
+Rob (2026-12-01): "re-measure costs". Same method, sets and decoders as [S146] (`149b046`), with js8core-plus `f28d30c` (the working tree at `f28d30c`, built Release). Results in `scorecard\cpu_out_f28d30c\` (the `149b046` results in `scorecard\cpu_out\` are kept). The `ccrowd` run stopped at its limit inside its last batch (hints on), so `ccrowd` is counted on its first 5 batches (25 files) for every decoder, as `ecrowd` and `bcrowd` were in [S146]. `bcrowd` ran 14 s over its estimate and finished inside its limit.
+
+**Processor seconds per file** (one file = one transmit period), start-up taken out; `crowd60` is the mean of its two runs (within 1% of each other):
+
+| Set (files) | Speed, period | Original | v3.0.3 | Ours | Ours, hints on | Ours, Deep |
+|---|---|---:|---:|---:|---:|---:|
+| `crowd60`, 60 stations (30) | Normal, 15 s | 0.223 | 0.302 | 0.907 | 6.005 | 2.111 |
+| `bcrowd`, 37 stations (30) | Fast, 10 s | 0.224 | 0.261 | 0.593 | 3.392 | 0.841 |
+| `ccrowd`, 19 stations (25) | Turbo, 6 s | 0.134 | 0.141 | 0.307 | 1.641 | 0.432 |
+| `ecrowd`, 60 stations (30) | Slow, 30 s | 0.706 | 0.810 | 1.464 | 5.540 | 2.395 |
+| `rn_flat`, 4 stations (20) | Normal, 15 s | 0.057 | 0.054 | 0.177 | 0.349 | 0.436 |
+| `noise4`, noise only (20) | Normal, 15 s | 0.020 | 0.020 | 0.105 | 0.220 | 0.280 |
+
+- **Share of one core per period, hints on** (as the README and the lab page show it): Normal crowded 40.0%, Fast 33.9%, Turbo 27.4%, Slow 18.5%, 4 stations 2.3%, noise only 1.5%. Hints off, Normal crowded: 6.0%.
+- **Against `149b046`** ([S146]), Normal crowded: hints off 0.597 → 0.907 s (+52%), hints on 3.761 → 6.005 s (+60%), Deep 1.576 → 2.111 s (+34%). Right frames on `crowd60` (1,800 signals): ours 416 → 423, Deep 494 → 498; wrong frames 1 → 1 (the known one). Fast crowded hints on 1.831 → 3.392 s (+85%), Turbo 0.875 → 1.641 s (+88%), Slow 3.615 → 5.540 s (+53%).
+- The hints-on rise at Fast and Turbo is larger than the steps' one-at-a-time Normal-mode figures suggest; which step adds most there was not measured. Section 17 measured the local-noise retry (`3b929d4`) at +47% to +83% crowded time with hints on, because the hint tries run again in the retry.
+- Start-up per program start: v3.0.3 0.53 s of processor time, the others 0.03 to 0.04 s; taken out of every figure.
+- Wall time within 2% of processor time on the crowded sets, and at most 0.015 s per file more on `rn_flat` and `noise4`; the test machine's other CPUs were 4% to 7% busy per batch. The other container on the PC (`ft8score`, not part of this work) showed 0% processor use before the run.
+- Not measured: phone speed; hint lists shorter than 17 calls; Deep with hints on.
+
 ## Sources
 
 | ID | Source | How far I checked it |
@@ -3833,3 +4007,7 @@ Each of the 36 periods decoded offline with the start moved 0 to 39 ms in 1 ms s
 | S181 | Neighbour-clearing rule built into js8core-plus, 2026-11-30 (not committed): `src\decoder\legacy_decoder.cpp`; test machine `js8live` (stopped after), build `/tmp/b_nk`, ctest; fixtures `scorecard\wav0` with `--records` against `/tmp/b_sc` (`62168de`); `scorecard\live\clip_ab.py` + `fake_check.py`, result `scorecard\live\tn_out\fk_nk.jsonl` (`62168de`: `fk_sc.jsonl`); `scorecard\.real_dec.py nk`, `scorecard\.nk_lab_sum.py rs3 nk`, results `scorecard\real_out\*.nk.tsv` | Run and counted |
 | S182 | Live-side misses and the start shift, 2026-11-30: `newclips3` clips and `live.jsonl`; `scorecard\live\nf_hint.py`, `nf_replay.py` (`replayclip.py`, `/opt/js8live_ours_d049bdf`), `patch_wdump.py` + `nf_wdump.py` (`/opt/js8live_wd`), `nf_shift.py`, `sus3.py`, `ab_sum.py`, `scorecard\.phase_lab.py`, `.patch_subref.py` (`/tmp/b_sr`), `.patch_frac.py` (`/tmp/b_fr`), `clip_ab3.py`, `cpu3.py`, `noise_hint.py`, `fake_check.py`, `.real_dec.py sr`, `.nk_lab_sum.py nk sr`; code read: `src\engine\engine.cpp` (`slot_ready`, `decode_loop`), `src\decoder\legacy_decoder.cpp` (`attempt_decode`, `subtract_reference`, `extract_channel`), `scorecard\real_gen.cpp`; results `scorecard\live\tn_out\nf_hint.jsonl`, `nf_replay_d049.jsonl`, `nf_shift_d049.txt`, `nf_shift_sr.txt`, `nf_shift_fr.txt`, `sr_all.jsonl`, `fr_all.jsonl`, `fk_sr.jsonl`, `scorecard\real_out\*.sr.tsv`; test machine `js8live` (stopped after) | Run and counted |
 | S183 | Exact-sample subtraction built into js8core-plus, 2026-11-30 (not committed): `src\decoder\legacy_decoder.cpp`; test machine `js8live` (stopped after), build `/tmp/b_xs`, ctest, fixtures `scorecard\wav0` against `/tmp/b_nk` (`e515ba6`), `clip_ab3.py` result `scorecard\live\tn_out\xs_all.jsonl` against `sr_all.jsonl` | Run and counted |
+| S184 | The 206 clips of [S179] decoded with js8core-plus `f28d30c`, 2026-11-30: test machine `js8live` (stopped after), `/tmp/b_ours_f28d30c/js8core-wav-decode-test` (source `/src/ours_f28d30c`, `legacy_decoder.cpp` sha256 equal to `git show f28d30c:`); `scorecard\live\sort_f28.py` (run 48 s), `sort_f28_sum.py`; result `scorecard\live\tn_out\sort_f28.jsonl`; the 7 live-decoded frames checked with `/tmp/b_ours_d049bdf`, `/tmp/b_sc` (`62168de`) and `f28d30c`, with and without the heard list | Run and counted |
+| S185 | The frames `f28d30c` still misses, traced, 2026-11-30: diagnostic copies in `js8live` only: `scorecard\live\patch_ora.py` (`/src/ours_f28ora`, `/tmp/b_f28ora`), `patch_erase.py` (`/src/ours_f28er`, `/tmp/b_f28er`); scripts `ora_run.py`, `ora_sum.py`, `ora_all.py`, `ora_all_sum.py`, `erase_run.py`, `erase_sum.py`; results `scorecard\live\tn_out\ora_f28.jsonl`, `ora_sum.txt`, `ora_all.jsonl`, `ora_all_sum.txt`, `erase_f28.jsonl`; dropped first try `frame_probe.cpp`, `probe_run.py`, `probe_sum.py`; code read: `src\decoder\legacy_decoder.cpp` (`attempt_decode`, the pass loop, `legacy_encode`), JS8Call Plus `JS8_Mode\Modulator.cpp` lines 66 to 107, JS8Call v2.2.0 `Modulator.cpp` lines 74 to 110 and `lib/js8/js8dec.f90` lines 356 to 410 (`/src/v220` in the test machine, read, not run) | Run and counted; the two JS8Call sources read in part |
+| S186 | Dead-start test, 2026-11-30/12-01: search summaries on Viterbi's ratio threshold test (Yang and Hanzo's papers at eprints.soton.ac.uk, a NASA/JPL record ntrs.nasa.gov/citations/20060035609; not read in full); test machine `js8live`: `scorecard\live\patch_orb.py` (`/tmp/b_f28orb`), `ora_all2.py`, `ds_fit.py` (result `tn_out\ora_all2.jsonl`); test copy `scorecard\live\patch_ds.py` on the working tree's source (`/src/w_f28ds`, `/tmp/b_wds`; env `JS8_DS=1 JS8_DS_K=5 JS8_DS_SYNC=9 JS8_DS_ALIVE=24`, `JS8_DS_NOHINT=1` for the variant without hints), control `/tmp/b_xs` (`f28d30c`, built from the working tree); `ds_run.py`, `ds_sum.py` (results `tn_out\ds1.jsonl` to `ds4.jsonl`, made with the old test program and names-only heard lists); `/tmp/clip_ab3.py` with `tn_out\senders_dt3.txt` (results `tn_out\ds_all_a24.jsonl` with hints, `ds_all_nh.jsonl` without), `ab_sum.py`; `clip_ab.py` + `fake_check.py` with `tn_out\senders_fake2_dt.txt` (results `tn_out\fk_ds24.jsonl`, `fk_dsnh.jsonl`); `noise_hint.py`; `scorecard\.real_dec.py ds` (`EST_MULT=3.5`) and `.nk_lab_sum.py sr ds` (results `scorecard\real_out\*.ds.tsv`); `/tmp/cpu3.py` | Run and counted; the papers from summaries only |
+| S187 | Decode time and processor use, 2026-12-01: test machine `js8cpu` (ubuntu:24.04, Docker `--security-opt seccomp=unconfined`; removed after) with `js8core-wav-decode-test` built from the working tree at `f28d30c` (`/tmp/b`), `scorecard\bin\dec-orig`, `dec-v303`; counting wrapper `scorecard\.cpu_pecount.c`; copies of `scorecard\.cpu_startup.py` and `.cpu_run.py` writing to `scorecard\cpu_out_f28d30c\` (estimates crowd60 318 s, ecrowd 369 s, bcrowd 150 s, ccrowd 75 s, rn_flat 26 s, noise4 16 s, start-up 16 s; limits 10% over); `scorecard\.cpu_sum.py` on a copy with `ccrowd` batch 5 left out | Run and counted |
