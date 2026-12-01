@@ -58,24 +58,25 @@ Lab test results, kept for reference: [docs/lab-tests.md](docs/lab-tests.md)
 ## Costs (js8core-plus)
 
 JS8Call-improved v3.0.3 uses very little of the processor to decode.
-js8core-plus uses more, but it is still a small share.
+js8core-plus uses more, most of it for callsign hints.
 
-Measured with js8core-plus `149b046`, the build the live test has run since
-2026-11-25 15:14 UTC, on one core of an AMD Ryzen 9 5900X. **CPU use** is
-the share of one core used during each transmit period. **Decode time** is
-how long one period takes to decode.
+Measured 2026-12-01 with js8core-plus `f28d30c`, the build the live test has
+run since 2026-11-30 21:18 UTC, on one core of an AMD Ryzen 9 5900X, with
+callsign hints on (own callsign plus 16 heard stations, the largest list).
+**CPU use** is the share of one core used during each transmit period.
+**Decode time** is how long one period takes to decode.
 
 | Band                 | Speed         | JS8Call-improved v3.0.3 CPU use | js8core-plus CPU use | JS8Call-improved v3.0.3 decode time | js8core-plus decode time |
 |----------------------|---------------|--------------:|-------------:|------------------:|-----------------:|
-| Crowded, 60 stations | Normal (15 s) | 1.9%          | 25.1%        | 0.29 s            | 3.76 s           |
-| Crowded, 37 stations | Fast (10 s)   | 2.5%          | 18.3%        | 0.25 s            | 1.83 s           |
-| Crowded, 19 stations | Turbo (6 s)   | 2.0%          | 14.6%        | 0.12 s            | 0.88 s           |
-| Crowded, 60 stations | Slow (30 s)   | 2.7%          | 12.1%        | 0.80 s            | 3.62 s           |
-| 4 stations           | Normal (15 s) | 0.35%         | 2.1%         | 0.05 s            | 0.32 s           |
-| Noise only           | Normal (15 s) | 0.13%         | 1.3%         | 0.02 s            | 0.20 s           |
+| Crowded, 60 stations | Normal (15 s) | 2.0%          | 40.0%        | 0.30 s            | 6.01 s           |
+| Crowded, 37 stations | Fast (10 s)   | 2.6%          | 33.9%        | 0.26 s            | 3.39 s           |
+| Crowded, 19 stations | Turbo (6 s)   | 2.4%          | 27.4%        | 0.14 s            | 1.64 s           |
+| Crowded, 60 stations | Slow (30 s)   | 2.7%          | 18.5%        | 0.81 s            | 5.54 s           |
+| 4 stations           | Normal (15 s) | 0.36%         | 2.3%         | 0.05 s            | 0.35 s           |
+| Noise only           | Normal (15 s) | 0.13%         | 1.5%         | 0.02 s            | 0.22 s           |
 
-Even the busiest case, a crowded Normal band, uses a quarter of one
-core.
+The busiest case, a crowded Normal band, uses 40% of one core. With
+callsign hints off it uses 6.0% (0.91 s per period).
 
 Not measured yet: Deep Decoding with callsigns, Raspberry Pi and older
 PCs.
@@ -117,6 +118,7 @@ more time on each signal.
 | `2428ff6` | **Damping 0.1**: every decoding message, in both directions, keeps 0.1 of its value from the round before, which curbs round-to-round swings. No published value fits JS8's code; 0.1 and 0.2 gained, 0.5 lost. | [S23] [S66] [S67] [S68] | 10 Hz fading +9% (1,274 → 1,387 of 2,800 signals, Deep 1,477 → 1,589), elsewhere +0.4% to +1%; same wrong messages; Deep 4% to 5% faster crowded |
 | `803477b` | **Bolder spread reading**: the spread-aware tone reading trusted its bits too little; measured against the true bits on fade-free audio, its most informative scale was 1.4 times what it gave. Its readings are now scaled by 1.4 in Normal mode and 2.5 in Deep (the decoder gains more at bolder scales than the most informative one, as with Deep's 6.0). The wide spread reading is unchanged. | [S98] [S107] [S109] | Test sets at all speeds (53,286 signals): Normal mode +1.4% messages (26,049 → 26,402), wrong 4 → 3; Deep +1.5% (27,492 → 27,902), wrong 10 → 10; real-style traffic +0.3% whole messages (136,723 → 137,164 of 268,800), wrong frames 13 → 12; crowded time +3% Normal mode, +8% Deep |
 | `3b929d4` | **Local-noise retry.** A frame that fails every pass while 14 or more of its 21 sync tones match is decoded once more with each data symbol's tone readings divided by the noise around it: the middle power of the 7 weaker tones in that symbol, averaged with the symbol on each side. On live audio, most frames with strong sync that no decoder got had weak data tones; they were not fading, overlapping stations or FT8. The retry has its own allowance of rescue tries, so it cannot use up the ones later frames need. | [S115] [S120] [S153]; JS8Call-improved v3.0.3 scales its readings by a noise level per symbol (read for the idea, nothing copied); own measurements [S154] [S156] | Live audio, 1,045 Normal-speed periods: +30 frames (23 that no decoder got, mostly heartbeat replies), 0 lost. Real-style traffic, all 48 sets: right frames 398,854 → 399,167, whole messages 140,624 → 140,764 (+0.1%), wrong frames 9 → 10, 2 right frames lost. Deep: right frames 405,233 → 405,457, whole messages 142,888 → 143,014, wrong frames 12 → 12, 8 right frames lost. Crowded decode time with callsign hints off −2% to +13%; with hints on, as Easy JS8 and the live test run it, +47% to +83%, because the hint tries run again in the retry |
+| `7ced39b` | **Noise level per tone.** After the passes, a frame that failed with 9 or more of its 21 sync tones matching is tried once more on the audio the passes left, with each tone scored against its own noise: the middle power of that tone over the whole frame. A symbol hit by a burst gets its noise raised. It runs only when one tone's noise is at least 2.5 times another's, or a burst hits a data symbol; at most 4 tries per period and speed. | [S120] [S168]; own measurement [S171] | **Adds 0.5% frames for no measurable processor time** (Normal mode; Deep +0.4%). Saved live audio, 1,040 periods: Normal mode 3,273 → 3,290 frames (+17, 0 lost; 15 of the 17 another decoder got live), Deep 3,390 → 3,402 (+12, 0 lost). Real-style traffic, all 48 sets: right frames 399,167 → 399,175, wrong frames 10 → 10. Noise only (1,296 files, every speed): 0 decodes. Processor time within the same build's run-to-run spread (up to 4%) |
 
 ### Fast fading
 
@@ -138,6 +140,7 @@ signals. WSJT-X's FT8 decodes half of such signals at -8.6 dB [S1].
 | `4f21eb5` | **Candidate start time without its lag, and a second time fit.** The candidate search's window peaks half a symbol in, so candidate start times came out 1.5 coarse steps early (Normal speed -0.043 s, Fast -0.039 s, Turbo -0.020 s, Slow -0.107 s); they now count from the true step. After the frequency fit, time is searched again at the corrected frequency over half the first window, as WSJT-X does. | [S82] [S83] | Normal-speed sets +13.5% messages (3,152 → 3,578; Deep +16.4%), Fast +66%, Turbo +62%, Slow +21%, 10 Hz fading +12%; wrong-message chances down on the signal sets except Slow and 10 Hz Deep, up on noise-only files; crowded time Normal speed 2.04 times js8core (cba17f3) |
 | `4e9ecd2` | **Whole frame read at Normal, Fast and Turbo speeds.** Each frame was read only to 12.64 s after the start of the period (Normal speed), but a frame starts 0.5 s plus its time offset into the period, so its last sync tones, and above about 0.62 s offset some data tones, read as silence. It is now read to 2,812 samples (14.06 s at Normal speed), as WSJT-X's FT8 decoder and JS8Call-improved v3.0.3 do. Slow keeps the old length: there it gained 0.7% messages for 15% to 20% more wrong-message chances. | [S82] [S102] | Normal-speed sets +4.5% messages (Deep +4.2%), real-style traffic at Normal speed +1.1% frames (6 sets), Fast +5.1%, Turbo +17.2%; wrong-message chances 4% to 43% fewer; no test set more than 5.1% slower; decodes the two live-test frames js8core-plus missed and JS8Call-improved v3.0.3 got |
 | `6bc3bb0` | **Second start time per frequency, and a pass on the leftover audio.** The candidate search kept one start time per frequency, the best-scoring one; on a fading frame that one can be seconds off while the right one scores just below it. Each frequency now also offers its best start time at least 1 symbol away from the first. After the ordinary passes, one more search runs on the audio left after subtraction, taking candidates that score just under the usual minimum (0.8 to 1 times it), with no last try there: on that audio the last try made 24 wrong frames for 792 right ones. | none (own measurement [S140]) | Real-style traffic, all 48 sets: whole messages 138,380 → 140,624 (+1.6%; Normal speed +0.5%, Fast +2.6%, Turbo +4.3%, Slow +0.3%), right frames 393,902 → 398,854 (13 that `6012b1e` decoded are lost), wrong frames 12 → 13. Fast fading: all 467 frames gained came from the second start time, within 0.03 s of the true start, while the best start time was 0.3 to 5 s off. Deep: whole messages 140,400 → 142,887 (+1.8%), wrong frames 22 → 25. Decode time +13% to +129% (Deep +105%) |
+| `e515ba6` | **A wrong-time neighbour no longer clears a real frame.** The candidate search clears every frequency bin within 4 Hz (Normal speed; 8 Hz at Fast) of each candidate it takes. A neighbouring bin whose best start time was at a wrong time (a sidelobe of a strong signal) could outscore the real frame's bin and clear it. A neighbour is now cleared only when its best start time is within 1 symbol of the candidate taken. | JS8Call v2.2.0 `syncjs8.f90` read (it clears by frequency only, as js8core-plus did) [S180]; own measurement [S181] | **Adds 0.5% frames for 4.0% processor** (Normal mode; Deep +0.5% for +6.2%). Saved live audio, 1,420 periods: Normal mode 4,819 → 4,843 frames (26 gained, 2 lost), Deep 4,924 → 4,948 (25 gained, 1 lost); gained include `ALWAYS IS. ; )` at +5 dB, which no js8core-plus build decoded before. Real-style traffic, all 48 sets: right frames 399,175 → 399,933 (+0.19%), whole messages 140,768 → 141,152 (+0.27%), wrong frames 10 → 10. Noise only (1,600 files): 0 wrong |
 
 ### Signal subtraction
 
@@ -145,12 +148,26 @@ signals. WSJT-X's FT8 decodes half of such signals at -8.6 dB [S1].
 |---|---|---|---|
 | `f1e6ca9` | **Subtraction window of 3 symbols** at Normal, Fast and Slow speed (5,760, 3,600 and 11,520 samples; it was 1,400 samples at every speed). After a signal is decoded, its strength and phase are measured over this window and the signal is removed from the audio, so weaker signals under it can be found. Turbo keeps 1,400 samples (already 2.33 symbols; shorter and longer measured no better). WSJT-X's FT8 uses 2.08 symbols. | [S111] [S112] [S113] | Real-style busy-band test audio: Normal speed +2.3% messages (8,686 → 8,889), Fast +1.3% (7,523 → 7,619), Slow +0.8% (6,945 → 7,002, half the levels), Turbo unchanged. Ordinary band (4 stations per file): no change. Extreme band (37 to 60 stations on top of each other; fresh sets, not used to choose the length): Normal speed +19.3% (1,761 → 2,100 of 7,200; Deep +20.8%), Fast +7.8% (Deep +7.5%), Slow +4.2% (Deep +3.7%). 0 or 1 wrong message per run, as before; no change in decode time measured. Real-style traffic, all 48 sets [S130]: +0.9% whole messages (137,164 → 138,380 of 268,800; busy band +2.6%, Turbo unchanged); wrong frames 12 → 21 (9 new, 8 of them at Slow speed, 0 gone) |
 | `6012b1e` | **Last-try position rule.** A last-try result (ordered statistics decoding, passes 8 to 11) is refused when a frame with different text was already decoded within 3 Hz and 0.05 s of it in the same period. The 9 wrong frames the subtraction window added were all of this kind: what the subtraction left of a decoded signal, read by the last try as a new frame. The same frame decoded again at its own place is still accepted, because subtracting it a second time helps the decodes after it (refusing that too lost 13 right frames in a test copy). | [S132] [S133]; no other decoder read checks position against earlier decodes | Real-style traffic, all 48 sets: wrong frames 21 → 12 (exactly the 9 new ones), 0 of 393,902 right frames changed, whole messages unchanged (138,380). 24 fresh sets (Normal and Slow speed, not used to choose the limits): wrong frames 14 → 8 (Deep 53 → 35), 0 right frames changed (226,539; Deep 231,257) |
+| `e63f511` | **Re-subtraction with the 1,400-sample window.** After the passes, every frame decoded at -10 dB or stronger is put back and subtracted again with the 1,400-sample window; on a strong signal a shorter window follows its changes better. New candidates within 8 tone steps of such a frame are then decoded, strongest first, at most 50 per period and speed, with no further subtraction. Not at Turbo, whose window is 1,400 samples already. | Patent search summaries (US 8,737,550, US 8,422,955) [S175]; own measurement [S174] [S175] | **Adds 2.2% frames for 6.4% processor** (Normal mode; Deep +2.1% for +3.2%). Saved live audio, 1,223 periods: Normal mode 4,031 → 4,120 frames (+89, 0 lost; 72 of them another decoder got live), Deep 4,123 → 4,210 (+87, 0 lost). Made-up heard list: none of the 100 gained frames names a made-up station. Real-style traffic, all 48 sets: unchanged (399,175 right frames, 10 wrong); crowded lab set +12% time |
+| `f28d30c` | **Subtraction at the nearest sample.** The time fit finds a frame's start on the downsampled grid, to the nearest 5 ms, and the frame was subtracted at that time, up to 2.5 ms off at each of its 79 tone changes; a strong frame left part of itself over the weaker frames near it. Before subtracting, the start is now searched to the nearest audio sample. The reported time (DT) is unchanged. | Own measurement [S182] [S183] | **Adds 1.49% frames for 2.3% processor** (Normal mode; Deep +1.62% for +0.9%). Saved live audio, 1,420 periods: Normal mode 4,843 → 4,915 frames (87 gained, 15 lost), Deep 4,948 → 5,028 (93 gained, 13 lost). Frames missed live that decode whatever the period's start (40 starts 1 ms apart): 5 → 29 of 36. Made-up heard list: frames naming a made-up station 2 → 0. Real-style traffic, all 48 sets: right frames unchanged (399,933; 315 gained, 315 lost), wrong frames 10 → 10 |
+
+### Heartbeat replies
+
+Most frames no decoder got on the live band are weak heartbeat replies
+(`K3FHP: K8IMT HEARTBEAT SNR -15`: K3FHP answers K8IMT's heartbeat).
+Several stations often answer the same heartbeat in the same period.
+
+| Commit | Change | Source | Measured |
+|---|---|---|---|
+| `d049bdf` | **Answered-station hint.** Each decoded heartbeat reply names the station being answered. After the passes, every frame that failed with 9 or more sync matches is tried once more on the leftover audio with the hint "anyone to `<answered station>`, HEARTBEAT SNR", which fixes 41 of the 87 bits; the sender and the SNR are decoded from the audio. Normal mode uses belief propagation only; Deep adds the last try. | Own measurement [S162]; the same hint with the answered station given in advance was tested in [S106] | **Adds 3.0% frames for no measurable processor time** (Normal mode; Deep +4.9% for +3.2%, one run). Saved live audio, 1,441 Normal-speed periods: Normal mode 3,664 → 3,774 frames (+110, 0 lost, no result failed the CRC check), Deep 3,728 → 3,912 (+184, 0 lost, about 0.17 expected wrong frames per 6 hours). Every gained frame is a heartbeat reply; of the 110 (Normal), 51 were decoded live as well and the other 59 come from callsigns heard elsewhere in the live log. Lab, weak replies at -21 dB: 38 → 64 of 100 (Normal mode), 90 (Deep) |
+| `baf982b` | **Whole-message matching of heartbeat replies.** When a period has decoded a heartbeat reply and the app passes its heard list, every reply a heard station (up to 16, last 10 minutes) could send to each answered station is built as a whole frame (all 174 bits, SNR 1 to 62). Every frame that failed with 7 or more sync matches is scored against each one; it is accepted when the best differs from the audio in 0.16 of the evidence or less, the runner-up differs at least 1.5 times as much, and the CRC passes. | [S106] (this rule: 0 false matches on 50,000 replies not on the list); own measurement [S172] | **Adds 1.8% frames for 5.2% processor** (Normal mode; Deep +1.4% for +3.0%). Saved live audio, 1,040 periods with heard lists as the live test had them: Normal mode 3,357 → 3,416 frames (+59, 0 lost), Deep 3,450 → 3,497 (+47, 0 lost). Made-up heard list (callsigns not on the air): 0 gained. The lab sets have no heartbeat replies and no heard lists, so they are unchanged |
 
 ### Wrong frames
 
 | Commit | Change | Source | Measured |
 |---|---|---|---|
 | `149b046` | **Unreadable frames refused.** A frame that passes the CRC check is refused when no unpacker reads it: fast data when its type bit says so, else data, heartbeat, compound or directed, in JS8Call-improved's order. Such a frame could only be shown as its 12 raw characters. Applies to every pass and to callsign hints. | none (own measurement [S142] [S143] [S144]) | 0 of 18,500 live frames that 2 or more decoders agreed on, and 0 of 23,004 right test-set frames, are unreadable; 33.5% of random frames are. Real-style traffic, all 48 sets: wrong frames 13 → 9 (Deep 25 → 12), right frames and whole messages unchanged (398,854 and 140,624); Deep +1 right frame, where a refused wrong frame had stood |
+| `62168de` | **A callsign heard cannot be guessed as a different callsign.** Callsign hints keep each heard station's "/P" flag, and a stroked callsign's text exactly as heard (`N3VDY/QRP`, `VK4/KD6XU`); a hint never adds, drops or changes a stroke. A hint result (callsign hints, answered-station hints, whole-message matching) must also land within 1 s of its sender's last time, clock drift taken out. Started from a user's report in JS8Call Plus 1.0.1: `VA3OSO/P` at -60 dB and -3.47 s, where VA3OSO had sent no /P. | Own measurement [S177] | **Adds 0.05% frames for 0.9% processor** (Normal mode: 0.6% for the /P rule and time check, 0.3% for stroked callsigns). All 4 known wrong hint frames are stopped (`VA3OSO/P`, `KD2UWR/P: YF7JYE/P HEARTBEAT SNR -24`, `WD4U: B74YI HEARTBEAT SNR +28`, `W0WLY: RK1TZK/P HEARTBEAT SNR +29`; the last two checked by their times only). Saved live audio, 1,223 periods: Normal mode 4,120 → 4,122 frames, 0 real frames lost; Deep 4,210 → 4,211. Made-up heard list, Deep: wrong frames 1 → 2. Noise only (1,600 files): 0 wrong |
 
 ### Deep's time
 
@@ -188,8 +205,9 @@ signals. WSJT-X's FT8 decodes half of such signals at -8.6 dB [S1].
   HEARTBEAT SNR" decoded replies from stations not on the heard list
   1,174 → 2,002 of 5,000 (+71%), 0 wrong messages; matching weak signals
   against a list of likely replies decoded listed replies 226 → 364 of 800
-  (+61%). Both need engine work (the answered station, more than 16 heard
-  stations).
+  (+61%). Both were built later without engine work: the decoder learns
+  the answered station inside the period (`d049bdf`, `baf982b`, under
+  [Heartbeat replies](#heartbeat-replies)).
 - **Reading scale per bit position** [S107]: the three bits of a tone want the
   same scale (within 0.1), so a scale per position gains nothing. The same
   measurement led to `803477b`.
@@ -203,6 +221,23 @@ signals. WSJT-X's FT8 decodes half of such signals at -8.6 dB [S1].
 - **Frame-end correction for the subtraction** (WSJT-X and WSPR use one)
   [S113] [S114] [S126]: no effect (Normal speed: 12,242 messages without,
   12,241 with).
+- **Phase-matched reading across the frame** [S169] [S173]: each tone scored
+  with the carrier phase fitted from the sync tones. +1 frame on 1,040 live
+  periods. On live signals the phase does not hold across a frame: on strong
+  Normal-speed frames it wanders 0.67 rad (median), 13 to 17 times what
+  noise explains. The 2- and 3-tone block readings already add tones in
+  phase over 0.3 to 0.5 s, where it holds.
+- **One part of Deep in Normal mode** [S176]: Deep's 7 parts measured one
+  at a time on 1,223 live periods. No single part gets most of Deep's extra
+  frames cheaply: the two cheap ones (pass 9, +1.1% time; the full
+  answered-station hint, +0.2%) raise the chance of wrong frames, and the
+  two safe ones cost 32% to 40% more time.
+- **Time check moved by the period's own shift** [S177]: meant for periods
+  where every station moves together at the receiving end. It saved 1 of
+  the 3 frames it was meant for and pushed out 1 good frame, when a single
+  station moved 1.46 s on its own.
+- **Reading moved 1/3 of a downsampled sample** [S182], on top of
+  `f28d30c`: +31 and −23 frames on 1,420 live periods.
 
 ## Authors
 
@@ -385,7 +420,7 @@ to be maintained before cutting a release.
 Published work and code read for the decoder research in js8core-plus. The
 numbers match [docs/decoder-research-2026-11-18.md](docs/decoder-research-2026-11-18.md),
 which also lists our own test runs (S3, S6, S9, S10, S13, S19, S29 to S32,
-S36, S39 to S41, S45 to S51, S54, S55, S60 to S65, S71, S72, S81, S84, S85, S103, S104, S106 to S109, S125, S126, S130, S131, S133, S140, S142 to S144, S154, S156). Where only part of a
+S36, S39 to S41, S45 to S51, S54, S55, S60 to S65, S71, S72, S81, S84, S85, S103, S104, S106 to S109, S125, S126, S130, S131, S133, S140, S142 to S144, S154, S156, S162, S171 to S174, S177, S181 to S183). Where only part of a
 source was read, it says so. js8core-plus's decoder changes copy no code from
 these sources.
 
@@ -438,3 +473,8 @@ these sources.
 | S124 | A. Abrardo, "Performance bounds and codes design criteria for channel decoding with a-priori information", arXiv 0711.1986. https://ar5iv.labs.arxiv.org/html/0711.1986 | Read through a fetch report: first 39,948 of 76,344 characters in full (model, decoder formula, the no-code case); the convolutional, turbo and long-code results as a summary only |
 | S132 | WSJT-X `lib/ft8_decode.f90`, `lib/ft8/ft8b.f90`, `lib/ft8/sync8.f90`, GitHub mirror master (https://raw.githubusercontent.com/WSJTX/wsjtx/master/lib/ft8_decode.f90 and the same folder); ft8_lib `demo/decode_ft8.c` [S2]; JS8Call-improved tag `v3.0.3` `JS8_Mode/JS8.cpp` and `JS8_Mode/soft_combiner.h` (https://raw.githubusercontent.com/JS8Call-improved/JS8Call-improved/v3.0.3/JS8_Mode/soft_combiner.h); CE3TSK [S112] items 34 and 46 | Read through fetch reports (CE3TSK from a local text copy); how each treats a decode at the place of one already decoded; research only, nothing copied |
 | S153 | JS8Call-improved v3.0.3 `JS8_Mode/whitening_processor.h` and `JS8_Mode/soft_combiner.h` (tag `v3.0.3`, GPL); [S115]; [S120]; search summaries of erasure tests for coded MFSK under partial-band interference (Viterbi's ratio threshold test; Baum and Pursley; Yang and Hanzo's output threshold test) | JS8Call-improved files read for the idea only, nothing copied; erasure papers from search summaries only (the full copies refused automated reading) |
+| S168 | Noise per tone: [S120]; Li, UVic thesis, 2018; an arXiv 2026 paper on demapping under narrow-band interference; Souryal et al., 2005; Lee et al., 1984, DTIC ADA147766; WSJT-X `lib/ft8/ft8b.f90`, `sync8.f90`, `get_spectrum_baseline.f90` (GitHub mirror master); JS8Core `bcea46c` | Souryal and the WSJT-X files in full; the thesis, the arXiv paper and Lee in part; research only, nothing copied |
+| S169 | Phase and drift: S. Cheng, dissertation (in part); WB2FKO, "Synchronization in FT8", TAPR DCC 2019, https://tapr.org/wp-content/uploads/2019-4-WB2FKO.pdf ; LogLab pull request 71, https://github.com/ckarc/LogLab/pull/71 ; WSJT-X User Guide 3.0 (a-priori and Q65 parts); mfsk-core pull requests 463 and 468, https://github.com/jl1nie/mfsk-core/pull/468 ; [S111] (in part); WSJT-X `lib/qra/q65/q65.f90` (drift parts) | Read; research only, nothing copied |
+| S175 | US patents 8,737,550 and 8,422,955 (averaging window length; re-estimating a channel after other users are removed) | Search summaries only, not read in full |
+| S176 | WSJT-X 2.6.1 `lib/ft8_decode.f90` (Debian sources); "WSJT-X 3.1 improved" article, https://www.asahi-net.or.jp/~vj5y-tkur/ft8/wsjtx_31improved_article_en.html | `ft8_decode.f90` read; the article through a fetch helper's summary |
+| S180 | JS8Call v2.2.0 `lib/js8/syncjs8.f90`, `js8a_params.f90`, `js8b_params.f90` (tag `v2.2.0`, GPL) | Read for how neighbouring candidates are cleared; not run, nothing copied |

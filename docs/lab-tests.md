@@ -61,24 +61,25 @@ difference is in the weak signals near each speed's limit:
 **Costs**
 
 JS8Call-improved v3.0.3 uses very little of the processor to decode.
-js8core-plus uses more, but it is still a small share.
+js8core-plus uses more, most of it for callsign hints.
 
-Measured with js8core-plus `149b046`, the build the live test has run since
-2026-11-25 15:14 UTC, on one core of an AMD Ryzen 9 5900X. **CPU use** is
-the share of one core used during each transmit period. **Decode time** is
-how long one period takes to decode.
+Measured 2026-12-01 with js8core-plus `f28d30c`, the build the live test has
+run since 2026-11-30 21:18 UTC, on one core of an AMD Ryzen 9 5900X, with
+callsign hints on (own callsign plus 16 heard stations, the largest list).
+**CPU use** is the share of one core used during each transmit period.
+**Decode time** is how long one period takes to decode.
 
 | Band                 | Speed         | JS8Call-improved v3.0.3 CPU use | js8core-plus CPU use | JS8Call-improved v3.0.3 decode time | js8core-plus decode time |
 |----------------------|---------------|--------------:|-------------:|------------------:|-----------------:|
-| Crowded, 60 stations | Normal (15 s) | 1.9%          | 25.1%        | 0.29 s            | 3.76 s           |
-| Crowded, 37 stations | Fast (10 s)   | 2.5%          | 18.3%        | 0.25 s            | 1.83 s           |
-| Crowded, 19 stations | Turbo (6 s)   | 2.0%          | 14.6%        | 0.12 s            | 0.88 s           |
-| Crowded, 60 stations | Slow (30 s)   | 2.7%          | 12.1%        | 0.80 s            | 3.62 s           |
-| 4 stations           | Normal (15 s) | 0.35%         | 2.1%         | 0.05 s            | 0.32 s           |
-| Noise only           | Normal (15 s) | 0.13%         | 1.3%         | 0.02 s            | 0.20 s           |
+| Crowded, 60 stations | Normal (15 s) | 2.0%          | 40.0%        | 0.30 s            | 6.01 s           |
+| Crowded, 37 stations | Fast (10 s)   | 2.6%          | 33.9%        | 0.26 s            | 3.39 s           |
+| Crowded, 19 stations | Turbo (6 s)   | 2.4%          | 27.4%        | 0.14 s            | 1.64 s           |
+| Crowded, 60 stations | Slow (30 s)   | 2.7%          | 18.5%        | 0.81 s            | 5.54 s           |
+| 4 stations           | Normal (15 s) | 0.36%         | 2.3%         | 0.05 s            | 0.35 s           |
+| Noise only           | Normal (15 s) | 0.13%         | 1.5%         | 0.02 s            | 0.22 s           |
 
-Even the busiest case, a crowded Normal band, uses a quarter of one
-core.
+The busiest case, a crowded Normal band, uses 40% of one core. With
+callsign hints off it uses 6.0% (0.91 s per period).
 
 Not measured yet: Deep Decoding with callsigns, Raspberry Pi and older
 PCs.
