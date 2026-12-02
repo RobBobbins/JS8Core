@@ -68,7 +68,8 @@ std::pair<std::set<std::string>, std::set<std::string>> decode_both(
     std::uint32_t own, std::vector<std::uint32_t> const& heard,
     std::vector<float> const& heard_dt = {},
     std::vector<std::uint64_t> const& texts = {},
-    std::vector<float> const& text_dt = {}) {
+    std::vector<float> const& text_dt = {},
+    std::vector<std::string> const& heartbeats = {}) {
   Noise noise(seed);
   std::vector<double> mix(15 * kRate);
   for (auto& v : mix) v = noise();
@@ -114,6 +115,7 @@ std::pair<std::set<std::string>, std::set<std::string>> decode_both(
   state.hint_heard_dt = heard_dt;
   state.hint_heard_texts = texts;
   state.hint_heard_text_dt = text_dt;
+  state.hint_heard_heartbeats = heartbeats;
   auto const hinted = run();
   return {plain, hinted};
 }
@@ -219,6 +221,37 @@ int test_heard_list() {
           "stroked callsign kept exactly as received, newest first");
     check(std::abs(texts_task.hint_heard_text_dt[1] - 0.40f) < 1e-4f, "stroked callsign time kept");
   }
+
+  // Heartbeat matching: heartbeat frames kept whole for kHeartbeatHours,
+  // newest first; CQ frames (bit 15 of the number) and directed frames not.
+  CallsignHints beats;
+  std::string const hb1 = varicode::pack_compound_frame("K1ABC", 0, 100, 0);
+  std::string const hb2 = varicode::pack_compound_frame("W2XYZ", 0, 200, 0);
+  std::string const cq = varicode::pack_compound_frame("G4DEF", 0, 300 | (1u << 15), 0);
+  beats.note(decoded(hb1, 3), t0);
+  beats.note(decoded(cq, 3), t0);
+  beats.note(decoded(directed_frame("VE3QRS", "N0OWN"), 3), t0);
+  beats.note(decoded(hb2, 3), t0 + std::chrono::hours(1));
+  beats.note(decoded(hb1, 3), t0 + std::chrono::hours(2));
+  DecodeState beat_task;
+  beats.fill(beat_task, t0 + std::chrono::hours(2));
+  check(beat_task.hint_heard_heartbeats.size() == 2 && beat_task.hint_heard_heartbeats[0] == hb1 &&
+            beat_task.hint_heard_heartbeats[1] == hb2,
+        "heartbeats kept whole, newest first, heard again moves to the front; CQ and directed not");
+  beats.fill(beat_task, t0 + std::chrono::hours(1 + CallsignHints::kHeartbeatHours) +
+                            std::chrono::minutes(1));
+  check(beat_task.hint_heard_heartbeats.size() == 1 && beat_task.hint_heard_heartbeats[0] == hb1,
+        "heartbeats older than kHeartbeatHours expire");
+  CallsignHints many;
+  for (int i = 0; i < 200; ++i) {
+    std::string call = std::string("K") + static_cast<char>('0' + i % 10) +
+                       static_cast<char>('A' + i / 10) + static_cast<char>('A' + i % 26);
+    many.note(decoded(varicode::pack_compound_frame(call, 0, static_cast<std::uint16_t>(i), 0), 3), t0);
+  }
+  DecodeState many_task;
+  many.fill(many_task, t0);
+  check(many_task.hint_heard_heartbeats.size() == CallsignHints::kMaxHeartbeats,
+        "at most kMaxHeartbeats heartbeats");
   return failures;
 }
 
@@ -302,9 +335,33 @@ int main() {
     }
   }
 
+  // Heartbeat matching: a weak heartbeat heard before decodes more often with
+  // the heartbeat list, an unknown station's heartbeat gives no wrong frame.
+  std::string const heard_beat = varicode::pack_compound_frame("N7EAL", 0, 1234, 0);
+  std::vector<std::string> const beat_list = {
+      heard_beat, varicode::pack_compound_frame("K1ABC", 0, 100, 0),
+      varicode::pack_compound_frame("W2XYZ", 0, 200, 0)};
+  int beat_plain = 0;
+  int beat_listed = 0;
+  int beat_wrong = 0;
+  for (double snr : {-23.0, -24.0}) {
+    for (unsigned seed = 1; seed <= 8; ++seed) {
+      std::vector<Signal> const signals = {
+          {heard_beat, 700.0},
+          {varicode::pack_compound_frame("KA9ZZZ", 0, 555, 0), 1700.0},
+      };
+      auto const [plain, hinted] = decode_both(signals, snr, seed, 0, {}, {}, {}, {}, beat_list);
+      beat_plain += static_cast<int>(plain.count(signals[0].frame));
+      beat_listed += static_cast<int>(hinted.count(signals[0].frame));
+      for (auto const& text : hinted) {
+        if (text != signals[0].frame && text != signals[1].frame) ++beat_wrong;
+      }
+    }
+  }
+
   int noise_decodes = 0;
   for (unsigned seed = 100; seed < 106; ++seed) {
-    auto const [plain, hinted] = decode_both({}, 0.0, seed, own, heard, {}, texts, {0.2f});
+    auto const [plain, hinted] = decode_both({}, 0.0, seed, own, heard, {}, texts, {0.2f}, beat_list);
     noise_decodes += static_cast<int>(hinted.size());
   }
 
@@ -316,9 +373,12 @@ int main() {
               far_hits, far_plain_hits, near_hits, trials);
   std::printf("stroked call heartbeat: %d without hints, %d with its text hint, %d expected 2 s off, "
               "wrong %d, of %d\n", text_plain, text_hinted, text_far, text_wrong, trials);
+  std::printf("heard heartbeat: %d without the heartbeat list, %d with it, wrong %d, of %d\n",
+              beat_plain, beat_listed, beat_wrong, trials);
   bool const ok = list_failures == 0 && hinted_hits > plain_hits && wrong == 0 && lost == 0 &&
                   noise_decodes == 0 && far_hits == far_plain_hits && near_hits > far_hits &&
-                  text_hinted > text_plain && text_far == text_plain && text_wrong == 0;
+                  text_hinted > text_plain && text_far == text_plain && text_wrong == 0 &&
+                  beat_listed > beat_plain && beat_wrong == 0;
   std::printf("%s\n", ok ? "PASS" : "FAIL");
   return ok ? 0 : 1;
 }

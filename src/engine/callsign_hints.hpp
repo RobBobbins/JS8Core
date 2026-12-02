@@ -2,7 +2,8 @@
 
 // Callsign hints for the decoder: the operator's own callsign and the
 // stations heard recently, as 28-bit packed callsigns with the "/P" flag in
-// bit 28 (see DecodeState), and each heard station's last time offset.
+// bit 28 (see DecodeState), and each heard station's last time offset; and
+// the heartbeat frames heard in the last 24 hours (heartbeat matching).
 
 #include <algorithm>
 #include <chrono>
@@ -27,6 +28,12 @@ class CallsignHints {
 
   static constexpr int kFrameData = 4;
   static constexpr std::size_t kMaxHeard = 16;
+  // Heartbeat matching: heartbeat frames heard in the last
+  // kHeartbeatHours, at most kMaxHeartbeats, newest first
+  // (DecodeState::hint_heard_heartbeats). Tested with 24 hours: a median of
+  // 103 frames, at most 139 (research note, section 28).
+  static constexpr int kHeartbeatHours = 24;
+  static constexpr std::size_t kMaxHeartbeats = 150;
   // Packed callsigns at or above this value stand for groups and
   // placeholders (such as @ALLCALL or a compound callsign), not stations.
   static constexpr std::uint32_t kFirstGroupCall = 37u * 36u * 10u * 27u * 27u * 27u;
@@ -69,6 +76,9 @@ class CallsignHints {
       auto const fields =
           protocol::varicode::unpack_compound_frame(decoded.data, &type, &number, &bits3);
       if (fields.empty() || fields.front().empty()) return;
+      // A heartbeat (type 0 without the CQ flag, bit 15 of its number) is
+      // kept whole for heartbeat matching.
+      if (type == 0 && (number & (1u << 15)) == 0) note_heartbeat(decoded.data.substr(0, 12), now);
       if (protocol::varicode::is_compound_callsign(fields.front())) {
         // A stroked callsign other than "/P" (such as N3VDY/QRP or
         // VK4/KD6XU) is sent as 50-bit text in a heartbeat or CQ frame
@@ -92,7 +102,9 @@ class CallsignHints {
   // Copies the hints into a decode task: own callsign, then up to kMaxHeard
   // stations heard within Js8Engine::kHintHeardMinutes, newest first, each
   // with the time offset expected at task.drift_ms_at_capture; and up to
-  // kMaxHeard stroked callsigns heard within the same time, the same way.
+  // kMaxHeard stroked callsigns heard within the same time, the same way;
+  // and up to kMaxHeartbeats heartbeat frames heard within kHeartbeatHours,
+  // newest first (heartbeat matching).
   void fill(DecodeState& task, Clock::time_point now) {
     auto const cutoff = now - std::chrono::minutes(Js8Engine::kHintHeardMinutes);
     float const drift = static_cast<float>(task.drift_ms_at_capture) / 1000.0f;
@@ -116,6 +128,13 @@ class CallsignHints {
       task.hint_heard_text_dt.push_back(std::isfinite(entry.dt) ? entry.dt + drift
                                             : std::numeric_limits<float>::quiet_NaN());
     }
+    auto const heartbeat_cutoff = now - std::chrono::hours(kHeartbeatHours);
+    while (!heartbeats_.empty() && heartbeats_.back().when < heartbeat_cutoff) heartbeats_.pop_back();
+    task.hint_heard_heartbeats.clear();
+    for (auto const& entry : heartbeats_) {
+      if (task.hint_heard_heartbeats.size() == kMaxHeartbeats) break;
+      task.hint_heard_heartbeats.push_back(entry.frame);
+    }
   }
 
   static constexpr std::uint64_t kText50Mask = (std::uint64_t{1} << 50) - 1;
@@ -129,6 +148,13 @@ class CallsignHints {
     heard_texts_.push_front(entry);
   }
 
+  void note_heartbeat(std::string frame, Clock::time_point now) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::erase_if(heartbeats_, [&](HeardFrame const& old) { return old.frame == frame; });
+    heartbeats_.push_front(HeardFrame{std::move(frame), now});
+    if (heartbeats_.size() > 4 * kMaxHeartbeats) heartbeats_.pop_back();
+  }
+
   struct Heard {
     std::uint32_t call;    // packed callsign, kHintPortable for "/P"
     Clock::time_point when;
@@ -139,11 +165,16 @@ class CallsignHints {
     Clock::time_point when;
     float dt;              // time offset less the clock correction, seconds
   };
+  struct HeardFrame {
+    std::string frame;     // 12-character heartbeat frame as received
+    Clock::time_point when;
+  };
   std::mutex mutex_;
   std::uint32_t own_ = 0;
   // Newest first.
   std::deque<Heard> heard_;
   std::deque<HeardText> heard_texts_;
+  std::deque<HeardFrame> heartbeats_;
 };
 
 }  // namespace js8core

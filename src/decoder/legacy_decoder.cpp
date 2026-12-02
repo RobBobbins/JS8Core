@@ -290,9 +290,21 @@ constexpr float kResubtractMinSnr = -10.0f;
 // 2026-11-22: 50,000 replies from stations not on the list (69,088 signals
 // scored, the worst case: only the sender and the SNR differ), 0 false
 // matches. See the research note, sections 13 and 19.
+//
+// Heartbeat matching (2026-12-02): the same round also scores every heartbeat
+// frame heard recently (DecodeState::hint_heard_heartbeats, at most
+// kListMaxHeartbeats, newest first), each a one-frame message (type 3) as
+// heard; the round then runs even when no heartbeat reply was decoded. A
+// station sends the same heartbeat frame every time. Tested on 1,420 saved
+// live periods with the heartbeats js8core-plus decoded in the 24 hours
+// before each (median 103 frames, largest 139): Normal +0.20% frames for
+// +1.1% processor, Deep +0.16% for +0.2%, none lost; no frame with a made-up
+// list (the callsigns changed) and none on 1,600 noise-only files. Research
+// note, section 28.
 constexpr int kListMinSync = 7;
 constexpr float kListMaxShare = 0.16f;
 constexpr float kListMinRunnerUp = 1.5f;
+constexpr std::size_t kListMaxHeartbeats = 150;
 
 // Answered-station hint (2026-11-27). A heartbeat reply reads
 // "<sender>: <answered station> HEARTBEAT SNR nn", so every directed frame
@@ -2658,9 +2670,11 @@ std::size_t ChannelDecoder<Mode>::operator()(dec_data const& data, int position,
   }
 
   // List round (see kListMaxShare): the failed candidates once more, on the
-  // audio as the passes left it, scored against every likely heartbeat reply.
-  // No subtraction. A candidate found again in a later pass is tried once.
-  if (!answered_calls_.empty() && !list_spots.empty()) {
+  // audio as the passes left it, scored against every likely heartbeat reply
+  // and every heartbeat heard recently. No subtraction. A candidate found
+  // again in a later pass is tried once.
+  if ((!answered_calls_.empty() || !data.hint_heard_heartbeats.empty()) &&
+      !list_spots.empty()) {
     list_frames_.clear();
     std::uint32_t const own = data.hint_own_call & 0x0FFFFFFFu;
     std::vector<std::uint32_t> heard;
@@ -2702,6 +2716,23 @@ std::size_t ChannelDecoder<Mode>::operator()(dec_data const& data, int position,
           list_frames_.push_back(sign);
         }
       }
+    }
+    // Heartbeat matching: each heartbeat heard, as a one-frame message.
+    std::size_t heartbeats = 0;
+    for (std::string const& text : data.hint_heard_heartbeats) {
+      if (heartbeats == kListMaxHeartbeats) break;
+      if (text.size() != 12) continue;
+      ++heartbeats;
+      std::array<int, kChannelSymbols> tones{};
+      legacy_encode(3, kCostas, text.c_str(), tones.data());
+      std::array<float, kCodeLength> sign{};
+      for (std::size_t k = 0; k < 29; ++k) {
+        for (std::size_t b = 0; b < 3; ++b) {
+          sign[3 * k + b] = ((tones[7 + k] >> (2 - b)) & 1) ? 1.0f : -1.0f;
+          sign[87 + 3 * k + b] = ((tones[43 + k] >> (2 - b)) & 1) ? 1.0f : -1.0f;
+        }
+      }
+      list_frames_.push_back(sign);
     }
 
     if (!list_frames_.empty()) {

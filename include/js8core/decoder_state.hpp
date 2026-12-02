@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <mutex>
+#include <string>
 #include <vector>
 
 namespace js8core {
@@ -61,6 +62,13 @@ struct DecodeState {
   // normal pass is tried again as such a frame with exactly that text.
   std::vector<std::uint64_t> hint_heard_texts;
   std::vector<float> hint_heard_text_dt;
+  // Heartbeat frames heard recently, newest first: each the 12-character
+  // frame of a decoded heartbeat (events::Decoded::data), such as
+  // "N7EAL: @HB HEARTBEAT DM03". A station sends the same heartbeat frame
+  // every time, so a weak signal that fails every normal pass is scored
+  // against each as a whole frame (whole-message matching). Empty turns
+  // heartbeat matching off.
+  std::vector<std::string> hint_heard_heartbeats;
 };
 
 constexpr std::uint32_t kHintPortable = 1u << 28;

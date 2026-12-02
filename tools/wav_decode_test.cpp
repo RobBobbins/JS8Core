@@ -91,7 +91,8 @@ std::string hex_text(std::string const& payload) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  // Options: --records, --deep, --hint-own CALL, --hint-heard CALL[@dt][,CALL[@dt]...]
+  // Options: --records, --deep, --hint-own CALL, --hint-heard CALL[@dt][,CALL[@dt]...],
+  // --hint-heartbeats FRAME[,FRAME...]
   bool records = false;
   bool deep = false;
   std::uint32_t hint_own = 0;
@@ -99,6 +100,7 @@ int main(int argc, char** argv) {
   std::vector<float> hint_heard_dt;
   std::vector<std::uint64_t> hint_heard_texts;
   std::vector<float> hint_heard_text_dt;
+  std::vector<std::string> hint_heartbeats;
   int mode_arg = 1;
   for (; mode_arg < argc; ++mode_arg) {
     std::string const option = argv[mode_arg];
@@ -139,6 +141,16 @@ int main(int argc, char** argv) {
         }
         start = end + 1;
       }
+    } else if (option == "--hint-heartbeats" && mode_arg + 1 < argc) {
+      // Heartbeat frames heard, 12 characters each, newest first
+      // (DecodeState::hint_heard_heartbeats).
+      std::string const list = argv[++mode_arg];
+      std::size_t start = 0;
+      while (start <= list.size()) {
+        std::size_t const end = std::min(list.find(',', start), list.size());
+        if (end > start) hint_heartbeats.push_back(list.substr(start, end - start));
+        start = end + 1;
+      }
     } else {
       break;
     }
@@ -146,7 +158,8 @@ int main(int argc, char** argv) {
   if (argc < mode_arg + 2) {
     std::fprintf(stderr,
                  "usage: %s [--records] [--deep] [--hint-own CALL] "
-                 "[--hint-heard CALL[@dt],...] <mode A|B|C|E> <file.wav>...\n", argv[0]);
+                 "[--hint-heard CALL[@dt],...] [--hint-heartbeats FRAME,...] "
+                 "<mode A|B|C|E> <file.wav>...\n", argv[0]);
     return 2;
   }
 
@@ -180,6 +193,7 @@ int main(int argc, char** argv) {
     state.hint_heard_dt = hint_heard_dt;
     state.hint_heard_texts = hint_heard_texts;
     state.hint_heard_text_dt = hint_heard_text_dt;
+    state.hint_heard_heartbeats = hint_heartbeats;
 
     int count = 0;
     if (mode == 'A' || mode == 'a') {
