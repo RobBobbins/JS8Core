@@ -3,7 +3,7 @@
 // Callsign hints for the decoder: the operator's own callsign and the
 // stations heard recently, as 28-bit packed callsigns with the "/P" flag in
 // bit 28 (see DecodeState), and each heard station's last time offset; and
-// the heartbeat frames heard in the last 24 hours (heartbeat matching).
+// the heartbeat frames heard in the last hour (heartbeat matching).
 
 #include <algorithm>
 #include <chrono>
@@ -27,12 +27,14 @@ class CallsignHints {
   using Clock = std::chrono::steady_clock;
 
   static constexpr int kFrameData = 4;
-  static constexpr std::size_t kMaxHeard = 16;
+  static constexpr std::size_t kMaxHeard = 32;
   // Heartbeat matching: heartbeat frames heard in the last
   // kHeartbeatHours, at most kMaxHeartbeats, newest first
-  // (DecodeState::hint_heard_heartbeats). Tested with 24 hours: a median of
-  // 103 frames, at most 139 (research note, section 28).
-  static constexpr int kHeartbeatHours = 24;
+  // (DecodeState::hint_heard_heartbeats). 1 hour since 2026-12-03 (Rob): a
+  // remembered heartbeat carries its grid, and an old one could show a grid
+  // the station no longer sends. Tested with 24 hours: a median of 103
+  // frames, at most 139 (research note, sections 28 and 33).
+  static constexpr int kHeartbeatHours = 1;
   static constexpr std::size_t kMaxHeartbeats = 150;
   // Packed callsigns at or above this value stand for groups and
   // placeholders (such as @ALLCALL or a compound callsign), not stations.

@@ -197,7 +197,7 @@ public:
   // from decoded frames by itself. Empty, or a callsign that does not fit a
   // directed frame (a compound callsign such as "VE3/N0OWN"), turns the
   // own-callsign hints off. Applies from the next decode. The engine also
-  // keeps the heartbeat frames heard in the last 24 hours, and a weak signal
+  // keeps the heartbeat frames heard in the last hour, and a weak signal
   // is matched against them as whole frames (heartbeat matching).
   static constexpr int kHintHeardMinutes = 10;
   virtual void set_my_call(std::string const& callsign) = 0;

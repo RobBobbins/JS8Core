@@ -172,8 +172,9 @@ int test_heard_list() {
   check(task.hint_heard_calls.size() == 1 && task.hint_heard_calls[0] == packed("W2XYZ"),
         "stations older than the window expire");
 
-  for (int i = 0; i < 20; ++i) {
-    std::string call = "K" + std::to_string(i % 10) + "A" + std::string(1, static_cast<char>('A' + i));
+  for (std::size_t i = 0; i < CallsignHints::kMaxHeard + 4; ++i) {
+    std::string call = "K" + std::to_string(i % 10) + "A" + std::string(1, static_cast<char>('A' + i % 26)) +
+                       std::string(1, static_cast<char>('A' + i / 26));
     hints.note(decoded(directed_frame(call, "N0OWN"), 3), t0 + std::chrono::minutes(2));
   }
   hints.fill(task, t0 + std::chrono::minutes(2));

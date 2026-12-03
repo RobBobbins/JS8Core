@@ -236,6 +236,34 @@ constexpr int kWeakSyncMinSpread = 7;
 constexpr int kLocalNoiseMinSync = 14;
 constexpr int kLocalNoiseReach = 1;
 
+// Dead-start retry (2026-12-01). A JS8Call station that starts transmitting
+// late cuts the first symbols of its frame, and fading or a burst can leave
+// another stretch of a frame dead; the plain reading scores dead symbols at
+// full weight. A candidate that fails every try above (local-noise retry
+// included) is decoded once more with each data symbol's one-tone readings
+// multiplied by a weight for the signal strength around it: per symbol the
+// power of the strongest tone less kDeadStartNoiseFactor times the mean power
+// of the other 7 (about zero on noise), averaged over kDeadStartWindow
+// symbols, square root taken, divided by the frame's own level (the value
+// kDeadStartLevelShare of its 79 symbols stay under) and capped at 1. It runs
+// only with at least kDeadStartMinSync sync matches, kDeadStartMinLow to
+// kDeadStartMaxLow symbols under weight kDeadStartLow and at least
+// kDeadStartMinAlive of the 58 data symbols at or over it. The retry runs
+// belief propagation (passes 1 to 5) and the one-tone last try (pass 8), no
+// callsign hints. Measured on all 1,420 saved live periods: Normal +0.26%,
+// Deep +0.14%, nothing lost, no wrong frame on a made-up heard list or on
+// noise; processor time +2.8% to +3.2% Normal, +1.7% Deep; 48 lab sets
+// +0.11% right frames, wrong frames 0.0025% to 0.0030% of frames shown.
+// Research note, sections 24 and 26.
+constexpr float kDeadStartNoiseFactor = 5.0f;
+constexpr int kDeadStartWindow = 7;
+constexpr float kDeadStartLevelShare = 0.75f;
+constexpr float kDeadStartLow = 0.5f;
+constexpr int kDeadStartMinLow = 6;
+constexpr int kDeadStartMaxLow = 60;
+constexpr int kDeadStartMinSync = 9;
+constexpr int kDeadStartMinAlive = 24;
+
 // Tone-noise retry (2026-11-28). The readings above score every tone of a
 // symbol against one noise level. With interference on one or a few of the 8
 // tones, or a noise burst on some symbols, the hit tones give a few large,
@@ -276,31 +304,34 @@ constexpr int kResubtractTries = 50;
 constexpr float kResubtractSkipSeconds = 0.1f;
 constexpr float kResubtractMinSnr = -10.0f;
 
-// Whole-message matching for heartbeat replies (2026-11-28), WSJT-X a7
-// style. After the hint round, each candidate that failed with at least
-// kListMinSync of its 21 sync tones matching is scored against every frame
-// "<heard station>: <answered station> HEARTBEAT SNR nn": the heard stations
-// the engine passes (DecodeState::hint_heard_calls), the stations answered by
-// heartbeat replies decoded this period, the 62 SNR values. A frame's score
-// is the share of the reading's total strength that disagrees with it, the
-// smaller of the 1-tone and the 3-tone reading's. The best frame is kept
-// when its score is at most kListMaxShare and the runner-up's is at least
-// kListMinRunnerUp times larger. No LDPC decode, and the CRC gives no
-// protection: every listed frame is a valid frame. Limits from the test of
-// 2026-11-22: 50,000 replies from stations not on the list (69,088 signals
-// scored, the worst case: only the sender and the SNR differ), 0 false
-// matches. See the research note, sections 13 and 19.
+// Heartbeat replies from heard stations (2026-12-03). Replaces the
+// whole-message matching of 2026-11-28, which took the SNR from a list of
+// whole frames. After the hint round, each candidate that failed with at
+// least kListMinSync of its 21 sync tones matching is tried once more, on the
+// audio as the passes left it, when its new fit has at least
+// kOsdMinSyncMatches (as every hint try), with one hint per heard station (the engine's
+// DecodeState::hint_heard_calls, at most kHintMaxHeard) and station answered
+// by a heartbeat reply decoded this period: the frame type, both callsigns,
+// the command HEARTBEAT SNR and the flags are fixed (69 of 87 bits); the SNR
+// number and the CRC bits are decoded from the audio, with the rules and
+// checks of the answered-station hint (see kHeartbeatSnrCommand). The SNR is
+// never taken from a list.
 //
-// Heartbeat matching (2026-12-02): the same round also scores every heartbeat
-// frame heard recently (DecodeState::hint_heard_heartbeats, at most
-// kListMaxHeartbeats, newest first), each a one-frame message (type 3) as
-// heard; the round then runs even when no heartbeat reply was decoded. A
-// station sends the same heartbeat frame every time. Tested on 1,420 saved
-// live periods with the heartbeats js8core-plus decoded in the 24 hours
-// before each (median 103 frames, largest 139): Normal +0.20% frames for
-// +1.1% processor, Deep +0.16% for +0.2%, none lost; no frame with a made-up
-// list (the callsigns changed) and none on 1,600 noise-only files. Research
-// note, section 28.
+// Heartbeat matching (2026-12-02): the list round scores the same candidates
+// against every heartbeat frame heard recently (DecodeState::
+// hint_heard_heartbeats, at most kListMaxHeartbeats, newest first), each a
+// one-frame message (type 3) as heard. A station sends the same heartbeat
+// frame every time. A frame's score is the share of the reading's total
+// strength that disagrees with it, the smaller of the 1-tone and the 3-tone
+// reading's. The best frame is kept when its score is at most kListMaxShare
+// and the runner-up's is at least kListMinRunnerUp times larger. No LDPC
+// decode, and the CRC gives no protection: every listed frame is a valid
+// frame. Limits from the test of 2026-11-22 (research note, section 13).
+// Tested on 1,420 saved live periods with the heartbeats js8core-plus decoded
+// in the 24 hours before each (median 103 frames, largest 139): Normal +0.20%
+// frames for +1.1% processor, Deep +0.16% for +0.2%, none lost; no frame with
+// a made-up list (the callsigns changed) and none on 1,600 noise-only files.
+// Research note, section 28.
 constexpr int kListMinSync = 7;
 constexpr float kListMaxShare = 0.16f;
 constexpr float kListMinRunnerUp = 1.5f;
@@ -350,7 +381,7 @@ inline constexpr int kReadSamples =
 // hint results scored at most 0.2, the one wrong result 0.246. At 0.12, 148
 // of the 158 right results pass and no wrong one.
 constexpr float kHintMaxDiscrepancy = 0.12f;
-constexpr std::size_t kHintMaxHeard = 16;
+constexpr std::size_t kHintMaxHeard = 32;
 
 // Hint time check (2026-11-29). A hint result (callsign hints, answered-
 // station hints, list round) whose sender is a heard station with a known
@@ -468,6 +499,12 @@ class ChannelDecoder {
   bool smooth_fit_ = false;
   // Set for the local-noise retry (see kLocalNoiseMinSync).
   bool local_noise_ = false;
+  // Set for the dead-start retry (see kDeadStartNoiseFactor). Every attempt
+  // leaves its frame's count of symbols under kDeadStartLow and of data
+  // symbols at or over it in dead_start_low_ and dead_start_alive_.
+  bool dead_start_ = false;
+  int dead_start_low_ = 0;
+  int dead_start_alive_ = 0;
   // Set for the tone-noise retry (see kToneNoiseSpread); tone_noise_tried_
   // reports whether that attempt ran belief propagation.
   bool tone_noise_ = false;
@@ -583,6 +620,11 @@ class ChannelDecoder {
   std::vector<std::uint32_t> answered_calls_;
   // True during the hint round: attempt_decode runs these hints and no pass.
   bool answered_only_ = false;
+  // Reply hint round (see kListMinSync): one hint per heard station and
+  // answered station; while reply_only_ is set, attempt_decode runs these
+  // hints and no pass, as in the hint round.
+  std::vector<std::array<std::int8_t, kPayloadBits>> reply_hints_;
+  bool reply_only_ = false;
   // Sync matches (of 21) of the current candidate's last fit, 0 if none.
   int candidate_sync_matches_ = 0;
   // Payload of the last frame attempt_decode reported.
@@ -1426,6 +1468,65 @@ std::optional<Frame> ChannelDecoder<Mode>::attempt_decode(
                             std::max({power[0], power[2], power[4], power[6]});
   }
 
+  // Dead-start weights (see kDeadStartNoiseFactor), applied in that retry only.
+  {
+    std::array<float, kChannelSymbols> excess{};
+    for (std::size_t pos = 0; pos < kChannelSymbols; ++pos) {
+      float peak = 0.0f;
+      float sum = 0.0f;
+      for (int row = 0; row < kToneRows; ++row) {
+        float const amplitude = tone_power[static_cast<std::size_t>(row)][pos];
+        float const power = amplitude * amplitude;
+        sum += power;
+        peak = std::max(peak, power);
+      }
+      excess[pos] = peak - kDeadStartNoiseFactor * (sum - peak) / 7.0f;
+    }
+    std::array<float, kChannelSymbols> weight{};
+    int const half = kDeadStartWindow / 2;
+    for (int pos = 0; pos < kChannelSymbols; ++pos) {
+      double total = 0.0;
+      int count = 0;
+      for (int near = std::max(0, pos - half);
+           near <= std::min(kChannelSymbols - 1, pos + half); ++near) {
+        total += excess[static_cast<std::size_t>(near)];
+        ++count;
+      }
+      double const mean = total / count;
+      weight[static_cast<std::size_t>(pos)] =
+          mean > 0.0 ? static_cast<float>(std::sqrt(mean)) : 0.0f;
+    }
+    auto sorted = weight;
+    std::size_t const at =
+        static_cast<std::size_t>(kDeadStartLevelShare * (kChannelSymbols - 1));
+    std::nth_element(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(at),
+                     sorted.end());
+    float const level = sorted[at];
+    int low = 0;
+    for (auto& value : weight) {
+      value = level > 0.0f ? std::min(1.0f, value / level) : 1.0f;
+      if (value < kDeadStartLow) ++low;
+    }
+    dead_start_low_ = low;
+    auto data_weight = [&](int data) {
+      return weight[static_cast<std::size_t>(data < 29 ? 7 + data : 43 + (data - 29))];
+    };
+    int alive = 0;
+    for (int data = 0; data < kDataSymbols; ++data) {
+      if (data_weight(data) >= kDeadStartLow) ++alive;
+    }
+    dead_start_alive_ = alive;
+    if (dead_start_) {
+      for (int data = 0; data < kDataSymbols; ++data) {
+        float const w = data_weight(data);
+        for (int bit = 0; bit < 3; ++bit) {
+          amplitude_llr[static_cast<std::size_t>(3 * data + bit)] *= w;
+          logarithmic_llr[static_cast<std::size_t>(3 * data + bit)] *= w;
+        }
+      }
+    }
+  }
+
   // Readings are scaled to unit spread, then multiplied by this factor.
   // Deep uses 6.0: measured 2026-11-19, it decodes a few more messages on
   // fading and crowded sets, loses none and adds no wrong messages, but a
@@ -1920,10 +2021,13 @@ std::optional<Frame> ChannelDecoder<Mode>::attempt_decode(
   }
 
   for (int pass = 1; pass <= 11; ++pass) {
-    // The hint round runs the answered-station hints only.
-    if (answered_only_) break;
+    // The hint round runs the answered-station hints only, the reply hint
+    // round its reply hints only.
+    if (answered_only_ || reply_only_) break;
     std::array<float, 3 * kDataSymbols> rescue_llr{};
     if (pass == 9 && !deep_) continue;
+    // The dead-start retry runs passes 1 to 5 and 8 only.
+    if (dead_start_ && (pass == 7 || pass >= 9)) continue;
     // No last try in the leftover pass (see kLeftoverSyncShare).
     if (pass >= 8 && leftover_pass_) continue;
     if (pass >= 8) {
@@ -2036,10 +2140,15 @@ std::optional<Frame> ChannelDecoder<Mode>::attempt_decode(
   //
   // In the hint round (answered_only_) the hints are the answered-station
   // hints instead; see kHeartbeatSnrCommand for what runs in each mode.
-  auto const& active_hints = answered_only_ ? answered_hints_ : hints_;
+  // No callsign hints in the dead-start retry: on its weighted reading too
+  // little is left to check a hint's guess (research note, section 24).
+  if (dead_start_) return std::nullopt;
+  // In the reply hint round (reply_only_) the reply hints, with the hint
+  // round's rules.
+  auto const& active_hints = answered_only_ ? answered_hints_ : reply_only_ ? reply_hints_ : hints_;
   if (active_hints.empty() || sync_matches < kOsdMinSyncMatches) return std::nullopt;
-  // The passes above built the 3-tone reading; the hint round skipped them.
-  if (answered_only_) build_block_llr(3, block_llr);
+  // The passes above built the 3-tone reading; the hint rounds skipped them.
+  if (answered_only_ || reply_only_) build_block_llr(3, block_llr);
 
   using Evidence = std::array<float, 3 * kDataSymbols>;
   for (Evidence const* evidence_llr :
@@ -2093,7 +2202,7 @@ std::optional<Frame> ChannelDecoder<Mode>::attempt_decode(
       // Hint round, Normal mode: belief propagation on both readings and no
       // ordered statistics decoding. Hint round, Deep: as the callsign hints.
       bool const block = evidence_llr == &block_llr;
-      bool const safe_round = answered_only_ && !deep_;
+      bool const safe_round = (answered_only_ || reply_only_) && !deep_;
       for (int method = (block && !safe_round) ? 1 : 0; method < 2; ++method) {
         if (safe_round && method == 1) continue;
         float unused = 0.0f;
@@ -2354,6 +2463,7 @@ std::size_t ChannelDecoder<Mode>::operator()(dec_data const& data, int position,
   answered_hints_.clear();
   answered_calls_.clear();
   answered_only_ = false;
+  reply_only_ = false;
   // Candidates that failed with enough sync for a hint (frequency, offset).
   std::vector<std::pair<float, float>> hint_spots;
   // Candidates that failed with enough sync for the list round.
@@ -2430,6 +2540,21 @@ std::size_t ChannelDecoder<Mode>::operator()(dec_data const& data, int position,
         frame = attempt_decode(data.params.syncStats, subtract, frequency,
                                offset, hard_errors, snr, retry_rescues, emit);
         local_noise_ = false;
+      }
+      // Still failing with a dead stretch: once more on the readings weighted
+      // by local signal strength (see kDeadStartNoiseFactor).
+      if (!frame && dead_start_low_ >= kDeadStartMinLow &&
+          dead_start_low_ <= kDeadStartMaxLow && dead_start_alive_ >= kDeadStartMinAlive &&
+          candidate_sync_matches_ >= kDeadStartMinSync) {
+        frequency = candidate.frequency;
+        offset = candidate.offset;
+        hard_errors = -1;
+        snr = 0.0f;
+        int retry_rescues = rescue_budget;
+        dead_start_ = true;
+        frame = attempt_decode(data.params.syncStats, subtract, frequency,
+                               offset, hard_errors, snr, retry_rescues, emit);
+        dead_start_ = false;
       }
       if (!frame) {
         if (candidate_sync_matches_ >= kOsdMinSyncMatches) {
@@ -2644,13 +2769,12 @@ std::size_t ChannelDecoder<Mode>::operator()(dec_data const& data, int position,
     answered_only_ = false;
   }
 
-  // List round (see kListMaxShare): the failed candidates once more, on the
-  // audio as the passes left it, scored against every likely heartbeat reply
-  // and every heartbeat heard recently. No subtraction. A candidate found
-  // again in a later pass is tried once.
-  if ((!answered_calls_.empty() || !data.hint_heard_heartbeats.empty()) &&
-      !list_spots.empty()) {
-    list_frames_.clear();
+  // Reply hint round (see kListMinSync): the failed candidates once more, on
+  // the audio as the passes left it, as heartbeat replies from a heard
+  // station to an answered station. No subtraction. A candidate found again
+  // in a later pass is tried once.
+  if (!answered_calls_.empty() && !list_spots.empty()) {
+    reply_hints_.clear();
     std::uint32_t const own = data.hint_own_call & 0x0FFFFFFFu;
     std::vector<std::uint32_t> heard;
     for (std::uint32_t call : data.hint_heard_calls) {
@@ -2667,31 +2791,81 @@ std::size_t ChannelDecoder<Mode>::operator()(dec_data const& data, int position,
     }
     for (std::uint32_t const heard_call : heard) {
       std::uint32_t const from = heard_call & 0x0FFFFFFFu;
-      int const from_portable = (heard_call & kHintPortable) != 0 ? 0x80 : 0;
       for (std::uint32_t to : answered_calls_) {
         if (to == from) continue;
-        for (int number = 1; number <= 62; ++number) {
-          // Directed frame (type 3), command HEARTBEAT SNR, the sender's
-          // portable flag as heard, the answered station's clear, the SNR
-          // number; first and last frame (type 3).
-          std::uint64_t const value = (std::uint64_t{3} << 61) | (std::uint64_t{from} << 33) |
-                                      (std::uint64_t{to} << 5) |
-                                      static_cast<std::uint64_t>(kHeartbeatSnrCommand);
-          std::string const text = protocol::varicode::pack72bits(
-              value, static_cast<std::uint8_t>(from_portable | number));
-          std::array<int, kChannelSymbols> tones{};
-          legacy_encode(3, kCostas, text.c_str(), tones.data());
-          std::array<float, kCodeLength> sign{};
-          for (std::size_t k = 0; k < 29; ++k) {
-            for (std::size_t b = 0; b < 3; ++b) {
-              sign[3 * k + b] = ((tones[7 + k] >> (2 - b)) & 1) ? 1.0f : -1.0f;
-              sign[87 + 3 * k + b] = ((tones[43 + k] >> (2 - b)) & 1) ? 1.0f : -1.0f;
-            }
-          }
-          list_frames_.push_back(sign);
+        // Directed frame (type 3), the sender with its "/P" flag as heard, the
+        // answered station with its flag clear, the command HEARTBEAT SNR,
+        // data flag clear, last-frame and first-frame flags set. The SNR
+        // number (payload 66-71) and the CRC stay free.
+        std::array<std::int8_t, kPayloadBits> hint;
+        hint.fill(-1);
+        hint[0] = 0;
+        hint[1] = 1;
+        hint[2] = 1;
+        for (std::size_t i = 0; i < 28; ++i) {
+          hint[3 + i] = static_cast<std::int8_t>((from >> (27 - i)) & 1u);
+          hint[31 + i] = static_cast<std::int8_t>((to >> (27 - i)) & 1u);
         }
+        for (std::size_t i = 0; i < 5; ++i) {
+          hint[59 + i] = static_cast<std::int8_t>((kHeartbeatSnrCommand >> (4 - i)) & 1);
+        }
+        hint[64] = (heard_call & kHintPortable) != 0 ? 1 : 0;
+        hint[65] = 0;
+        hint[72] = 0;
+        hint[73] = 1;
+        hint[74] = 1;
+        reply_hints_.push_back(hint);
       }
     }
+    if (!reply_hints_.empty()) {
+      prepare_baseband();
+      reply_only_ = true;
+      std::vector<std::pair<float, float>> tried;
+      for (auto const& spot : list_spots) {
+        bool seen = false;
+        for (auto const& earlier : tried) {
+          if (std::abs(earlier.first - spot.first) < 0.5f &&
+              std::abs(earlier.second - spot.second) < 0.01f) {
+            seen = true;
+            break;
+          }
+        }
+        if (seen) continue;
+        tried.push_back(spot);
+
+        float frequency = spot.first;
+        float offset = spot.second;
+        int hard_errors = -1;
+        float snr = 0.0f;
+        int no_rescues = 0;
+        auto frame = attempt_decode(data.params.syncStats, false, frequency, offset,
+                                    hard_errors, snr, no_rescues, emit);
+        if (!frame) continue;
+
+        int const rounded_snr = static_cast<int>(std::round(snr));
+        auto [slot, inserted] = decoded.try_emplace(std::move(*frame), rounded_snr);
+        if (!inserted) continue;
+
+        emit(events::Decoded{data.params.utc,
+                             rounded_snr,
+                             offset - Mode::start_seconds,
+                             frequency,
+                             slot->first.text,
+                             slot->first.type,
+                             1.0f - hard_errors / 60.0f,
+                             Mode::event_mode});
+        reported_.push_back({frequency, offset, slot->first.text});
+      }
+      reply_only_ = false;
+    }
+  }
+
+  // List round (see kListMaxShare): the failed candidates once more, on the
+  // audio as the passes left it, scored against every heartbeat heard
+  // recently. No subtraction. A candidate found again in a later pass is
+  // tried once.
+  if (!data.hint_heard_heartbeats.empty() && !list_spots.empty()) {
+    list_frames_.clear();
     // Heartbeat matching: each heartbeat heard, as a one-frame message.
     std::size_t heartbeats = 0;
     for (std::string const& text : data.hint_heard_heartbeats) {
