@@ -71,18 +71,18 @@ constexpr float kOsdMaxDiscrepancy = 0.065f;
 // 0.2% (Normal 2,966 against 2,907 messages, 2,867 against 3,159 results;
 // Deep 3,108 against 3,061, 4,425 against 5,068).
 constexpr float kOsdMinRunnerUpGap = 0.0025f;
-// A last-try answer (passes 8 to 11) is refused when a different frame was
-// already reported within 3 Hz and 0.05 s of it in this period: there it is
-// the leftover of that frame's subtraction read as a new frame. The same frame
-// decoded again at its own spot is still accepted, because its second
-// subtraction helps the decodes after it. Measured 2026-11-23 on real-style
-// traffic (research note, S131 and S132): on the 48 sets of seed 2101 it
-// removed the 9 wrong frames the 3-symbol subtraction window added and
-// changed none of 393,902 right frames; on 24 fresh sets (seed 2102) wrong
-// frames 14 to 8 (Deep 53 to 35), none of 226,539 right frames changed
-// (Deep 231,257).
+// The re-subtraction round skips a candidate within this many Hz (and
+// kResubtractSkipSeconds) of a frame already reported this period.
+// Until 2026-12-03 it was also the near-frame rule: a frame from the last try,
+// the tone-noise retry, the list round or the answered-station hint round was
+// refused when a frame with different text was reported within 3 Hz and
+// 0.05 s of it. Made and tuned on real-style test sets only (research note,
+// S131 and S132), where two stations never share a frequency at the same
+// time. On the live band it refused real heartbeat replies sent on top of
+// another reply to the same heartbeat, such as "WD4U: KD3CAQ HEARTBEAT SNR
+// -05" 1.5 Hz from "KB1MCT: KD3CAQ HEARTBEAT SNR -05". Removed (research note,
+// section 30).
 constexpr float kLastTryNearHz = 3.0f;
-constexpr float kLastTryNearSeconds = 0.05f;
 // A frame that passes the CRC check is still refused, at every pass and for
 // callsign hints, when no unpacker reads it: fast data when type bit 4 is
 // set, else data, heartbeat, compound or directed (JS8Call-improved's order).
@@ -315,8 +315,7 @@ constexpr std::size_t kListMaxHeartbeats = 150;
 // nothing else: the frame type, the answered station, the command and the
 // flags are fixed (41 of 87 bits); the sender, the SNR and the CRC bits are
 // decoded from the audio. A result must keep the hint, pass the CRC, be
-// readable, stay within kHintMaxDiscrepancy, and not sit where a different
-// frame was already reported. Normal mode uses belief propagation only, on
+// readable and stay within kHintMaxDiscrepancy. Normal mode uses belief propagation only, on
 // the 1-tone and the 3-tone reading; Deep uses belief propagation on the
 // 1-tone reading and the last try on both. Measured on 1,441 live Normal
 // periods: Normal mode +110 frames on 3,664 (+3.0%), none lost, no hint
@@ -484,27 +483,13 @@ class ChannelDecoder {
   int first_fit_time_ = 0;
   float first_fit_delta_ = 0.0f;
   // Frames reported so far in this period, with their position, for the
-  // last-try position check (see kLastTryNearHz).
+  // re-subtraction round's skip (see kLastTryNearHz).
   struct Reported {
     float frequency;
     float offset;
     std::string text;
   };
   std::vector<Reported> reported_;
-  // True when a frame with different text was reported within
-  // kLastTryNearHz and kLastTryNearSeconds, and no frame with this text was.
-  bool different_frame_near(float frequency, float offset, std::string const& text) const {
-    bool near = false;
-    for (auto const& frame : reported_) {
-      if (std::abs(frequency - frame.frequency) > kLastTryNearHz ||
-          std::abs(offset - frame.offset) > kLastTryNearSeconds) {
-        continue;
-      }
-      if (frame.text == text) return false;
-      near = true;
-    }
-    return near;
-  }
   std::optional<Frame> attempt_decode(bool sync_stats, bool subtract,
                                       float& frequency, float& offset,
                                       int& hard_errors, float& snr,
@@ -1800,8 +1785,7 @@ std::optional<Frame> ChannelDecoder<Mode>::attempt_decode(
     for (std::size_t i = 0; i < kPayloadBits; ++i) payload[i] = codeword[kPayloadBits + i];
     snr = -99.0f;
     if (!decoder::crc_ok(payload) || !frame_readable(payload) ||
-        !sender_time_ok(payload, offset) ||
-        different_frame_near(frequency, offset, decoder::decode_message(payload))) {
+        !sender_time_ok(payload, offset)) {
       hard_errors = -1;
       return std::nullopt;
     }
@@ -1927,9 +1911,7 @@ std::optional<Frame> ChannelDecoder<Mode>::attempt_decode(
                             !(sync < 2.0f && hard_errors > 35) &&
                             !std::all_of(codeword.begin(), codeword.end(),
                                          [](std::int8_t bit) { return bit == 0; }) &&
-                            decoder::crc_ok(payload) && frame_readable(payload) &&
-                            !different_frame_near(frequency, offset,
-                                                  decoder::decode_message(payload));
+                            decoder::crc_ok(payload) && frame_readable(payload);
     if (!acceptable) {
       hard_errors = -1;
       return std::nullopt;
@@ -2041,9 +2023,6 @@ std::optional<Frame> ChannelDecoder<Mode>::attempt_decode(
 
     if (!decoder::crc_ok(payload)) continue;
     if (!frame_readable(payload)) continue;
-    if (pass >= 8 && different_frame_near(frequency, offset, decoder::decode_message(payload))) {
-      continue;
-    }
 
     return finish();
   }
@@ -2125,10 +2104,6 @@ std::optional<Frame> ChannelDecoder<Mode>::attempt_decode(
         if (result < 0 || !keeps_hint() || !decoder::crc_ok(payload) ||
             !frame_readable(payload) || !within_limit() ||
             !sender_time_ok(payload, offset)) {
-          continue;
-        }
-        if (answered_only_ &&
-            different_frame_near(frequency, offset, decoder::decode_message(payload))) {
           continue;
         }
         return finish();
