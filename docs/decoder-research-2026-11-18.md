@@ -65,6 +65,10 @@ Where the js8core-new decoder stands against the best published decoder, and wha
 - **Dead-start retry without hints built (section 26, 2026-12-02), not committed:** the same frames as the tested copy in all 1,420 saved live periods; Normal +0.26% for +2.7% processor, Deep +0.14% for +1.4%; 19 of 19 unit tests and the fixtures pass; no wrong frame on the made-up heard list or on noise. [S190]
 - **Five leads counted (section 27, 2026-12-02), one test copy, nothing built:** (1) the engine decodes Normal once at 13.64 s, JS8Call-improved v3.0.3 every 1 to 1.5 s to the period end; decoding at the period end instead adds +0.14% for 0% processor, results 1.36 s later; a second decode adds +0.41% for about a full decode more. (2) A frames-heard-before list: 69 of 352 Normal frames missed live in 214 hours were heard in the 24 hours before, 34 of them not heartbeat replies. (3) 44 of the 352 sat where js8core-plus decoded the same station the period before or after. (4) Skipping the callsign-hint tries in the local-noise retry: Normal -0.12% for -3.3% processor live, -31% on a crowded band with 16 heard stations, Deep -44% crowded; Deep with hints on takes a whole core on a crowded band. (5) Since `f28d30c`, Fast +21.1% and Turbo +60.2% live against the original JS8Core; the earlier gap was the share of weak frames. [S191] to [S195] Lead 4 not built (Rob).
 - **Heartbeats heard before, matched as whole frames (section 28, 2026-12-02):** heartbeat frames js8core-plus decoded in the 24 hours before a period added to the whole-message list: Normal +0.20% for +1.1% processor, Deep +0.16% for +0.2%, 0 lost; 1-hour list +0.14%; 0 frames on a made-up list and on 1,600 noise files. Built 2026-12-02 in the decoder, engine and JS8Call Plus (`928b364`): the engine keeps heard heartbeat frames for 24 hours, at most 150; same frames as the test copy on all 1,420 periods. [S196] [S197]
+- **Heartbeat frames missed live, sorted (section 30, 2026-12-03), near-frame rule removed:** heartbeat replies are 53.6% of Normal frames live, heartbeats 8.4%; of 14 heartbeat frames another decoder got and `f28d30c` missed live, `928b364` gets 5 as live (2 live-side, 3 by heartbeat matching), 6 with the whole period, 10 in Deep; 4 never. One is refused by the near-frame rule: replies to the same heartbeat on the same frequency. Rule REMOVED 2026-12-03, committed `e32cb68`: recorded band audio Normal +0.12%, Deep +0.12%, 0 lost (processor +0.6% and +0.2% in one side-by-side run, not checked against run-to-run variation). [S199]
+- **Heartbeat-list senders in the list round (section 31, 2026-12-03), tested, not built:** the list round also tries heartbeat replies from stations in the 24-hour heartbeat list. Recorded band audio, 4,366 periods: Normal +0.66% for +2.4% processor, Deep +0.46% for +0.9%, 0 lost; all 7 gained frames sit at their sender's own frequency and time. [S200]
+- **The SNR is never guessed; 32 heard stations (section 32, 2026-12-03), built in `src`, not committed:** heartbeat replies leave the list round; a reply hint round fixes both callsigns and HEARTBEAT SNR and decodes the SNR from the audio, CRC checked. Recorded band audio, 4,377 periods: Normal +0.09% for +0.6% processor, Deep 0.00% for −0.2% (1 real frame lost, 1 gained); no fake signal report found in the frames that changed. Heard stations 16 → 32: Normal +0.66% for +4.5%, Deep +0.37% for +5.3%, 0 lost. [S201]
+- **Heartbeat memory 1 hour (section 33, 2026-12-03), built in `src`, not committed:** a remembered heartbeat carries its grid; the live log has one station that changed grid, 6.5 hours apart. On the 5.2-hour recording, 1 hour against 24 hours: Normal 0.00%, Deep 0.00%, processor no change. [S202]
 
 ## 2. Where we stand
 
@@ -2790,7 +2794,7 @@ The JS8Core maintainer replied on #6: the whole PR conflicts with work being por
 - **Lost / gained against `feaec6f`:** bias 2,250 / 25,468; second search 1,520 / 19,789; both 2,245 / 26,554.
 - **Tracking on, 12 `_dc` sets:** bias 74,449 → 80,184 (+7.70%), messages +10.30%; second search → 78,844 (+5.90%), messages +7.91%; wrong 0.
 - **Processor time per file, tracking off** (ratio to `feaec6f`): bias crowded Normal 1.05, Fast 1.21, Turbo 1.06, Slow 1.16, 4 stations 1.01, noise 0.99; second search 1.08, 1.15, 1.09, 1.17, 1.01, 0.99. Instruction ratios within 0.04 of these. Other test machines (`js8pr2`, `ft8score`, `easyjs8-build`) ran at the same time; `feaec6f` crowded Normal measured 0.225 s here against 0.217 s in the #6 run.
-- **PR texts:** `scorecard\pr3-pr-text.md`, `scorecard\pr4-pr-text.md`. Opened 2026-11-26 from Chrome as RobBobbins: #7 (coarse timing bias, https://github.com/JS8Call-improved/JS8Core/pull/7) and #8 (second fine timing search, https://github.com/JS8Call-improved/JS8Core/pull/8, text points to #7); both mergeable, their two workflows `action_required` (maintainer approval). Rob posts every comment himself, including the one closing #6.
+- **PR texts:** `scorecard\pr3-pr-text.md`, `scorecard\pr4-pr-text.md`. Opened 2026-11-26 from Chrome as VA3OSO: #7 (coarse timing bias, https://github.com/JS8Call-improved/JS8Core/pull/7) and #8 (second fine timing search, https://github.com/JS8Call-improved/JS8Core/pull/8, text points to #7); both mergeable, their two workflows `action_required` (maintainer approval). Rob posts every comment himself, including the one closing #6.
 
 ### #7, #8 and #9 merged; damping and the spread reading tried on their code (2026-11-26) [S151]
 
@@ -4048,6 +4052,194 @@ JS8Call Plus: the same decoder, header and engine changes put into `vendor/js8co
 
 **Label: Normal +0.20% for +1.1% processor; Deep +0.16% for +0.2%.**
 
+## 29. Change-by-change measurement on recorded live audio: problems found so far, open (2026-12-02) [S198]
+
+Measurement in progress: 38 builds (the original `cba17f3`, the 36 commits after it, the working tree with the dead-start retry of [S190]) decode the same audio, recorded by the live test on the VPS from 18:44 UTC 2 December (7.078 MHz, W3HFU KiwiSDR). Round 3 (cut-off 19:48:09 UTC, 1,390 periods, 20 left out for audio gaps): the original 223 frames; js8core-plus Normal mode 259 (+16.14%), Deep 260 (+16.59%). One frame is 0.45% at this size. Processor figures still include the test program's start-up (about 50 s of the original's 80.4 s) and are not used yet.
+
+Rob (2026-12-02): "note that problem and we'll look into it later". Open, not looked into:
+
+| Frame (speed, period start UTC, Hz, dB, DT) | Found by | Problem |
+|---|---|---|
+| `KC3TZA/AG HEARTBEAT SNR -03` (Normal, 19:26:15, 495.8 Hz, -5 dB, +0.18 s) and `KC3TZA/AG HEARTBEAT SNR -17` (Normal, 19:26:15, 501.0 Hz, -10 dB, +0.29 s) | Last try `6a85ca0`, both; kept by every later build | One station, one period, 5 Hz apart, two different SNR values: both cannot be real. Not checked which one is wrong. |
+| `KC3TZA/AG HEARTBEAT SNR -15` (Fast, 19:39:10, 379.0 Hz, -31 dB, +0.15 s) | Dead-start retry (working tree) in Normal mode; Deep from `4f21eb5` | A copy of the real `KC3TZA/AG HEARTBEAT SNR -12` (701.5 Hz, -6 dB) with a different SNR value. It is the dead-start retry's only Normal-mode gain in this sample. |
+| `2 NB AT U BEBINGTON I` (Fast, 19:42:20, 1509.5 Hz, -40 dB, +2.90 s) | Reading the whole frame `4e9ecd2`, Normal and Deep | -40 dB and DT +2.90 s; not checked whether real. |
+| `N3IDR: @HB HEARTBEAT FN10` (Fast, 19:36:10, 800.5 Hz, -24 dB, +0.17 s) | Second start time `6bc3bb0` | Lost by the wrong-time neighbour rule `e515ba6`, in Normal and Deep; no later build decodes it again. |
+| `VE3VCG: @HB HEARTBEAT EN94` (Fast, 19:23:50, 1742.5 Hz, -16 dB, +3.29 s) | Heartbeat matching `928b364` | Beside N4TH (+1 dB, 1696 Hz). Rob: the station is near him and real, and the grid is correct. |
+| - | Heartbeat matching `928b364` | No time check for heartbeats from plain callsigns (the hint time check uses the heard dt of callsigns only). |
+| `LA8UU: @HB HEARTBEAT JO59` (Fast, 20:08:10, 498.0 Hz, -9 dB, +3.10 s) | Heartbeat matching `928b364` (round 4) | DT +3.10 s, like VE3VCG's +3.29 s: both Fast heartbeat-matching gains so far start 3 s late. Not checked. |
+| `N0AAS: KD3CAQ HEARTBEAT SNR -18` (Fast, 20:01:30, 380.5 Hz, -34 dB), `N0AAS: KI5WTH HEARTBEAT SNR +03` (Fast, 20:07:50, 380.0 Hz, -30 dB), `N0AAS: @HB HEARTBEAT EM38` (Fast, 20:15:10, 379.5 Hz, -29 dB, Deep) | Neighbour rule `e515ba6`; second start time `6bc3bb0` (round 4) | N0AAS sends Fast at about 380 Hz. The doubtful `KC3TZA/AG HEARTBEAT SNR -15` above sits at 379.0 Hz, Fast, -31 dB: possibly a wrong reading of N0AAS's signal. Not checked. |
+
+Round 4 (cut-off 20:23:10 UTC, 2,152 periods, 28 left out for audio gaps): the original 339 frames; Normal mode 391 (+15.34%), Deep 394 (+16.22%). The dead-start retry's Normal-mode gain is still only the `KC3TZA/AG HEARTBEAT SNR -15` frame.
+
+Round 5 (cut-off 20:53:10 UTC, 2,795 periods, 45 left out for audio gaps): the original 447 frames; Normal mode 522 (+16.78%), Deep 525 (+17.45%). New open point: N0AAS's Fast frames at 394 to 395 Hz show -33, -35, -43 and -60 dB (`N0AAS: N3YFO HEARTBEAT SNR +02`, 20:38:20, -60 dB; first found by `2ea88b2`, lost by `4f21eb5`, found again by whole-message matching `baf982b`, Deep by `d049bdf`). -60 dB cannot be a real signal level at Fast speed, while the frames (N0AAS answering heartbeats of stations heard in the same hour) look real: the SNR figure may be wrong at this frequency. Not checked.
+
+Audio not from W3HFU 7.078 MHz: the live test was moved to K1HTV-4 (Amissville, VA, 7.078 MHz) at 20:38:56 UTC, to W3HFU 14.078 MHz at 20:48:22, and back to W3HFU 7.078 MHz at 21:31:34 (Rob: looking for traffic while 40 m was quiet). Round 5's figures above include 14 minutes of it. From round 6 on, periods touching 20:38:56 to 21:31:34 are left out (a copy of the period list with their audio set to 0, `/tmp/cp/periods_clean.jsonl` in `js8chain`); the end stays 00:44 UTC (Rob), giving 5 hours 8 minutes of W3HFU 7.078 MHz audio.
+
+Round 6 doubts, added (Rob 2026-12-02: "keep track of the doubts, we'll go over them later"):
+- `KD0MQO: KE2DMC HEARTBEAT SNR -01` (Normal, 21:40:15, 1994.8 Hz, -38 dB, DT +0.43 s), found by subtraction at the nearest sample `f28d30c`. -38 dB is below what Normal speed decodes; KD0MQO's other frames at 1995 Hz show -26 and -30 dB (`KD0MQO: N0AAS HEARTBEAT SNR +22`, 21:35:30, -30 dB, a +22 report from a -30 dB signal). The same low-SNR pattern as N0AAS. Not checked.
+- `WA8WQU: KD3CAQ HEARTBEAT SNR +11` (Fast, 21:42:30, 882.5 Hz, -8 dB, DT +2.22 s), found by the neighbour rule `e515ba6`: a Fast frame starting 2 s late, as LA8UU and VE3VCG. Not checked. Round 7: two more WA8WQU frames (`WA8WQU: KO4CBI HEARTBEAT SNR +05`, 21:50:20, and `WA8WQU: K1TWH HEARTBEAT SNR +01`, 21:52:10, both found by the last try `6a85ca0`) start at DT +2.21 s: the same delay on 3 frames points to WA8WQU's clock running 2.2 s late, a real station.
+
+Round 7 (cut-off 21:53:11 UTC, W3HFU 7.078 MHz audio only: 2,956 periods counted): the original 514 frames; Normal mode 601 (+16.93%), Deep 605 (+17.70%).
+
+Round 8 (cut-off 22:28:12 UTC, W3HFU 7.078 MHz audio only, 2 h 52 min: 3,720 periods counted): the original 708 frames; Normal mode 820 (+15.82%), Deep 828 (+16.95%). KD0MQO's 4 new frames at 1994 Hz show -23 to -26 dB, so the -38 dB frame of round 6 stands alone. KA1MF's heartbeat (found by heartbeat matching `928b364`) came twice at DT -0.67 s, and WA8WQU's 5 new Fast frames all at DT +2.23 to +2.27 s: steady clock offsets of real stations. No new doubts.
+
+Round 9 (cut-off 22:58:12 UTC, W3HFU 7.078 MHz audio only, 3 h 22 min: 4,366 periods counted): the original 931 frames; Normal mode 1,066 (+14.50%), Deep 1,079 (+15.90%). New doubts: `KL7UT: @HB HEARTBEAT DN35` (Fast, 22:37:00, 914.5 Hz, -20 dB, DT -3.23 s, heartbeat matching `928b364`), 3.2 s early; `9A3SWO: @HB HEARTBEAT JN76` (Normal, 22:56:45, 1091.6 Hz, -32 dB, heartbeat matching), -32 dB. A real-looking frame lost: `KI4HDU: N0POO HEARTBEAT SNR -06` (Normal, 22:41:30, 533.9 Hz, -21 dB), found by `f1e6ca9`, lost by subtraction at the nearest sample `f28d30c`, not decoded again. The chain loop stopped after this round (the PC's session ended; `js8chain` exited); the recording on the VPS ran to 00:44:13 UTC as planned.
+
+## 30. Heartbeat frames missed live since `f28d30c`, sorted; the near-frame rule refuses replies that share a frequency (2026-12-03) [S199]
+
+Rob (2026-12-02): "lets focus on heartbeats for a while"; "Start with 1" (sort the missed heartbeat frames).
+
+**Share of traffic.** Live log on the VPS since the reset at 21:18 UTC 30 November (`f28d30c` live, about 53 hours, audio-gap frames left out). Heartbeat reply = a directed frame such as `N0POO: KB7ITU HEARTBEAT SNR -11`; heartbeat = `N7EAL: @HB HEARTBEAT DM03`.
+
+| Normal speed | Frames | Share | js8core-plus decoded | Only js8core-plus | Missed, main/v303/orig got it | Missed, only v2.2.0 got it |
+|---|---:|---:|---:|---:|---:|---:|
+| Heartbeat reply | 7,125 | 53.6% | 7,099 | 1,117 | 9 | 17 |
+| Heartbeat | 1,112 | 8.4% | 1,103 | 33 | 3 | 6 |
+| CQ | 153 | 1.2% | 152 | 3 | 0 | 1 |
+| Other | 4,894 | 36.8% | 4,850 | 136 | 7 | 37 |
+| Total | 13,284 | 100% | 13,204 | 1,289 | 19 | 61 |
+
+At all speeds 14 heartbeat or reply frames were missed that JS8Call-improved v3.0.3 (bug fixed or as released) or the original got. The log's `checked` field lists which decoders looked at a period; it is not a check that a frame is right.
+
+**The 14 replayed** (clips from the VPS, `scorecard\live\hbclips\`; heard list as the live engine had it: stations js8core-plus decoded in the 10 minutes before, with their time offsets; heartbeat list: heartbeat frames it decoded in the 24 hours before). "As live" = audio after the engine's decode point (Normal 13.64 s, Fast 8.6 s, Slow 26.28 s) set to zero.
+
+| Frame (speed, period UTC, other decoder's dB, Hz) | `f28d30c` as live | `928b364` as live | `928b364` whole period | `928b364` Deep | Why |
+|---|---|---|---|---|---|
+| `KI5WTH: KD0MQO HEARTBEAT SNR +05` (Normal, 12-01 21:50, -60, 500.0) | yes | yes | yes | yes | Live side: decoded offline, missed live |
+| `KU4B: K9JVA HEARTBEAT SNR -15` (Normal, 12-02 01:55, -25, 799.5) | yes | yes | yes | yes | Live side |
+| `9A3SWO: @HB HEARTBEAT JN76` (Normal, 12-02 01:35, -23, 1051.5) | no | yes | yes | yes | Heartbeat matching |
+| `N5NDC: @HB HEARTBEAT EM22` (Normal, 12-02 20:46, -27, 881.2) | no | yes | yes | yes | Heartbeat matching |
+| `K0NEO: @HB HEARTBEAT EM48` (Normal, 12-02 23:18, -27, 632.2) | no | yes | yes | yes | Heartbeat matching |
+| `W5SDR: KB2BYU HEARTBEAT SNR +05` (Normal, 12-02 01:29, -27, 795.8) | no | no | yes | yes | Starts 1.1 s late: needs the decode at the period end (section 27, lead 1) |
+| `KU4B: KD2UWR HEARTBEAT SNR -04` (Normal, 12-01 00:03, -22, 598.5) | no | no | no | yes | Deep only |
+| `KU4B: AG7AB HEARTBEAT SNR -09` (Normal, 12-01 04:19, -19, 849.1) | no | no | no | yes | Deep only |
+| `VE4SS: KB1CAD HEARTBEAT SNR -16` (Normal, 12-02 00:20, -16, 840.6) | no | no | no | yes | Deep only |
+| `KI5WTH: KD2UWR HEARTBEAT SNR -12` (Normal, 12-02 10:46, -28, 500.0) | no | no | no | yes | Deep only |
+| `WD4U: KD3CAQ HEARTBEAT SNR -05` (Normal, 12-02 20:01, -13, 895.9) | no | no | no | no | Near-frame rule (below) |
+| `KB8JEP: N3YFO HEARTBEAT SNR -06` (Fast, 12-01 20:08, -6, 802.5) | no | no | no | no | Another signal, decoded by no one, on its top 3 tones (851-871 Hz: 9 to 11 dB against 3 to 5 dB on the other 5 tones) |
+| `KM4PVB: N3FKR HEARTBEAT SNR -20` (Normal, 12-01 18:56, -26, 599.0) | no | no | no | no | Weak: 5 of 21 sync and 17 of 58 data symbols on their tone (`frame_probe`); sender not in the heard list |
+| `NO1ZE: KE2DMC HEARTBEAT SNR -09` (Slow, 12-02 23:10, -27, 692.7) | no | no | no | no | Weak: 9 of 21 sync, 44 of 58 data; last eighth of the frame at -0.2 dB (end missing) |
+
+The dead-start retry of [S190] (working tree) gets the same frames as `928b364`, Normal and Deep. Totals: `928b364` as live gets 5 of 14; the whole period 6; Deep 10.
+
+**Near-frame rule.** `WD4U: KD3CAQ HEARTBEAT SNR -05` (-13 dB, 895.9 Hz) sits 1.5 Hz from `KB1MCT: KD3CAQ HEARTBEAT SNR -05` (+10 dB, 897.4 Hz) in the same period: two stations answered KD3CAQ's heartbeat at almost the same audio frequency. `different_frame_near` (`kLastTryNearHz` 3 Hz, `kLastTryNearSeconds` 0.05 s) refuses a frame with different text that close to a reported frame in the last try, the tone-noise retry, the list round and the answered-only hint round. Test copy of `928b364` with the rule switched off by `JS8_NONEAR` (`/src/w_nonear`, `/tmp/b_nonear`): the frame decodes, Normal and Deep (-13 dB, 895.9 Hz); nothing else in the 14 periods changes.
+
+| All 1,420 saved live periods, 24-hour heartbeat lists | Rule on | Rule off | Gain | Lost |
+|---|---:|---:|---:|---:|
+| Normal | 4,941 | 4,944 | +3 (+0.06%) | 0 |
+| Deep | 5,053 | 5,055 | +2 (+0.04%) | 0 |
+| Deep, made-up heard and heartbeat lists | 4,187 | 4,194 | +7 | 0 |
+
+- The 3 Normal gains: `WB7TSQ: NV8P HEARTBEAT SNR -14` (694.4 Hz, -27 dB, 3.0 Hz from `KD6FLM: NV8P` at 697.4 Hz), `KF4OFI: KE2DMC HEARTBEAT SNR +01` (748.9 Hz, -21 dB, 1.1 Hz from `KQ4DNM: KE2DMC` at 750.0 Hz), `W0WLY: KD9MZP HEARTBEAT SNR +06` (949.0 Hz, -9 dB, 1.1 Hz from `WD4U: KD9MZP` at 947.9 Hz). Each sender is in that period's heard list with a time within 0.06 s of the frame's. No decoder got them live. Deep gains the last two.
+- Made-up lists: 0 frames name a made-up station with the rule on or off. The 7 frames the rule-off copy adds are all heartbeat replies that the real-list run decodes too (through the hints): real frames the rule refuses when no hint finds them.
+- Every frame the rule refused in these runs is a heartbeat reply beside another reply to the same heartbeat. Replies to one heartbeat go out in the same period, and stations sit on the same audio frequencies (KF4OFI 749.5 Hz, KQ4DNM 750.0 Hz, KN6OEH 749.5 Hz in other periods), so replies land on top of each other.
+- Live log since the reset: 1 of the 26 frames js8core-plus missed and another decoder got sits within 3 Hz of a frame js8core-plus decoded (this one).
+- Not run: noise files (the rule only acts beside a decoded frame, which noise files do not have) and the 48 lab sets (the rule came from the last-try wrong-message work, section 14, `6012b1e`; about 52 minutes for both rule settings at 26 minutes per decoder run).
+- What the rule stops (section 14, built `6012b1e`): on the 48 saved lab sets wrong frames 21 → 12, on 24 fresh sets Normal 14 → 8 and Deep 53 → 35, 0 right frames lost. Switching it off for every frame would bring those back.
+- **Label, rule off: Normal +0.06% frames, Deep +0.04%; processor not measured.**
+
+**Removed (2026-12-03), committed `e32cb68` (pushed to the fork; the removal alone, built from `b1df0b3`, 19 of 19 unit tests, the 14 clips as `928b364` plus `WD4U: KD3CAQ`).** Rob: "didn't the lab tests create this in the first place?" (yes: the junk it stops was found, and its limits chosen, on real-style test sets only), then "remove the near frame rule". In `src/decoder/legacy_decoder.cpp`: `different_frame_near`, its four calls (list round, tone-noise retry, last try at passes 8 to 11, answered-station hint round) and `kLastTryNearSeconds` removed. Kept: `kLastTryNearHz` and the reported-frame list for the re-subtraction round, which skips a candidate within 3 Hz and `kResubtractSkipSeconds` of a frame already reported (it skips a candidate; it does not refuse a decoded frame). The working tree also holds the dead-start retry of [S190].
+
+| Check | Result |
+|---|---|
+| Unit tests (`ctest`) | 19 of 19 pass, no build warnings |
+| 9 fixtures | expected counts (36 frames) |
+| The 14 missed heartbeat frames | `WD4U: KD3CAQ HEARTBEAT SNR -05` now decoded, Normal and Deep; nothing else changed |
+
+Recorded band audio (the change-by-change measurement's recording of section 29, W3HFU 7.078 MHz, 18:44 to 23:58 UTC 2 December, 3,731 periods after audio gaps and the K1HTV-4 / 20 m hour are left out; heard and heartbeat lists built from each build's own decodes, in the engine's order). Before = the working tree with the rule (`wt`, the same program as `/tmp/b_hb`, md5 c7a70bf3); after = rule removed. Processor: both builds run side by side under the same load, start-up included:
+
+| Mode | Frames before | After | Gain | Lost | Processor |
+|---|---:|---:|---:|---:|---:|
+| Normal | 822 | 823 | +1 (+0.12%) | 0 | 562.8 s → 566.2 s (+0.6%) |
+| Deep | 830 | 831 | +1 (+0.12%) | 0 | 971.9 s → 974.1 s (+0.2%) |
+
+The gained frame both times: `WD4U: KD3CAQ HEARTBEAT SNR -05` (895.9 Hz, -13 dB, DT +0.16 s) beside `KB1MCT: KD3CAQ HEARTBEAT SNR -05` (897.4 Hz, +9 dB, DT +0.16 s). The rerun of the before build gave exactly the frames of the measurement's own run.
+
+**Label: Normal adds 0.12%; Deep adds 0.12%.** The processor figures are one side-by-side run. The two builds decoded the same frames in 5,590 of 5,591 periods, and the extra time sits in those periods, so +0.6% and +0.2% are most likely run-to-run variation, not a cost of the removal (not checked: Rob, no processor check).
+
+The period list `/tmp/cp/periods_clean.jsonl` in `js8chain` was rewritten at 13:56 on 3 December (container clock; not by this work). With it, the same runs count 4,366 periods: Normal 1,066 → 1,067, Deep 1,079 → 1,080, the same gained frame, 0 lost.
+
+## 31. Heartbeat-list senders in the list round: tested on recorded band audio (2026-12-03) [S200]
+
+Rob: "test heartbeat list senders". Not built into the decoder.
+
+**Why.** Two of the 4 heartbeat frames of section 30 that only Deep gets, `VE4SS: KB1CAD HEARTBEAT SNR -16` and `KI5WTH: KD2UWR HEARTBEAT SNR -12`, come from Deep's full hint round (Deep part 6 of section 19). The other two come from reading scale 6.0, or the smoothed second attempt (part 0) for `KU4B: KD2UWR`. Neither sender was in the heard list (stations decoded in the 10 minutes before), but each had its own heartbeat in the 24-hour heartbeat list. The list round (whole-message matching, `baf982b`) tries heartbeat replies only from heard stations.
+
+| Normal heartbeat replies, live log 21 to 30 November (`scorecard\live\newclips3\live.jsonl`, one per frame and period, v2.2.0-only frames left out) | Replies | Share | js8core-plus missed |
+|---|---:|---:|---:|
+| Sender in the heard list (16 newest, 10 minutes) | 18,465 | 75.2% | 145 |
+| Sender not heard, its heartbeat in the 24-hour list | 2,232 | 9.1% | 20 |
+| Neither | 3,866 | 15.7% | 81 |
+| Total | 24,563 | 100% | 246 |
+
+**Test copy** (`scorecard\live\hbsend\patch_hbsend.py` on `e32cb68`): after the heard stations, the list round adds the station of every frame in the heartbeat list (`DecodeState::hint_heard_heartbeats`, at most 150) as a sender, skipping one already heard, the own callsign, and a callsign that does not fit a directed frame (compound or group call). Answered stations and the 62 SNR values unchanged; acceptance limits unchanged (`kListMaxShare` 0.16, `kListMinRunnerUp` 1.5). The list of guessed replies grows from at most 16 senders to at most about 166. Unit tests 19 of 19.
+
+**The 14 clips of section 30:** Normal now gets `VE4SS: KB1CAD` and `KI5WTH: KD2UWR`, and one more frame in the `KU4B: AG7AB` period: `KB1MCT: AG7AB HEARTBEAT SNR -21` at 848.4 Hz, which `e32cb68` Deep decodes by itself at 845.9 Hz with the same SNR (a real frame, found on the spot of the overlapping `KU4B: AG7AB` signal and reported 2.5 Hz off). Nothing else changed.
+
+**Recorded band audio** (W3HFU 7.078 MHz, 18:44 to 23:58 UTC 2 December, the period list rewritten 3 December, audio-gap periods left out, 4,366 periods; heard and heartbeat lists from each build's own decodes in the engine's order; `scorecard\live\hbsend\`). Both builds run side by side, processor one run, start-up included:
+
+| Mode | Frames `e32cb68` | Test copy | Gain | Lost | Processor |
+|---|---:|---:|---:|---:|---:|
+| Normal | 1,066 | 1,073 | +7 (+0.66%) | 0 | 664.4 s → 680.3 s (+2.4%) |
+| Deep | 1,079 | 1,084 | +5 (+0.46%) | 0 | 1,152.7 s → 1,163.6 s (+0.9%) |
+
+| Gained frame (speed, period) | Hz, dB, time | `e32cb68` has it in |
+|---|---|---|
+| `WA8WQU: KD3CAQ HEARTBEAT SNR +05` (Fast, 1796248970) | 634.0, +0, +2.23 s | Deep |
+| `KI5WTH: KF0FSV HEARTBEAT SNR -15` (Normal, 1796248650) | 500.0, -29, +0.14 s | none (gained in Deep too) |
+| `KI5WTH: N7UWX HEARTBEAT SNR -19` (Normal, 1796249370) | 500.0, -30, +0.14 s | none (gained in Deep too) |
+| `N0EVH: KD3CAQ HEARTBEAT SNR -21` (Normal, 1796249565) | 797.4, -26, +0.29 s | none (gained in Deep too) |
+| `KI5WTH: N0EVH HEARTBEAT SNR -05` (Normal, 1796249700) | 549.5, -24, +0.16 s | none (gained in Deep too) |
+| `KI5WTH: KO4CAA HEARTBEAT SNR -17` (Normal, 1796250285) | 550.0, -26, +0.15 s | Deep |
+| `KI5WTH: VA3CLN HEARTBEAT SNR -20` (Normal, 1796251845) | 500.5, -26, +0.15 s | none (gained in Deep too) |
+
+- **Right or wrong.** A wrong match would sit on another station's signal, at that station's frequency and time. Every gained frame sits at its sender's own: `e32cb68` decodes KI5WTH's other replies at 500.0 to 501.0 Hz and 550.0 Hz, +0.09 to +0.16 s, and N0EVH's other frames at +0.28 s. 5 of the 7 are KI5WTH, which replies to heartbeats on 500 and 550 Hz all evening.
+- The false-match limits were tested (section 13) with lists of 64 senders × 3 answered stations; this list reaches about 166 senders. No false match was seen here; a test at this list size was not run.
+- Processor: one side-by-side run, not checked against run-to-run variation.
+
+**Label: Normal adds 0.66% for +2.4% processor; Deep adds 0.46% for +0.9%.**
+
+## 32. The SNR is never guessed; 32 heard stations (2026-12-03) [S201]
+
+Rob: "SNR is never guessed", then "SNR fix first, then 32". Built in `src` (not committed), on top of the uncommitted dead-start retry; measured as builds of `e32cb68` plus each change only.
+
+**The SNR fix.** The list round (whole-message matching, `baf982b`) scored a weak signal against every heartbeat reply a heard station could send to an answered station, one whole frame per SNR value, and took the SNR of the frame that scored best. Nothing read the SNR from the audio, and the CRC could not check it (every listed frame is a valid frame). Now the heartbeat replies leave the list. In their place a reply hint round (`reply_hints_`, `reply_only_`) tries the list round's candidates with one hint per heard station and answered station: frame type, both callsigns, the command HEARTBEAT SNR and the flags fixed (69 of 87 bits); the SNR number and the CRC bits decoded from the audio by belief propagation (Deep: and the last try), with the answered-station hint's checks (keeps the hint, CRC, readable, `kHintMaxDiscrepancy`, hint time check). A candidate whose new fit has fewer than `kOsdMinSyncMatches` (9) sync matches is not tried, as for every hint try. Heartbeats stay in the list round as before (Rob: "lets leave the grid in"); the 24-hour heartbeat memory is unchanged.
+
+**32 heard stations.** `CallsignHints::kMaxHeard` (engine) and `kHintMaxHeard` (decoder) 16 → 32. It also sets the stroked-callsign list (same constant). In the live log (21 to 30 November) the stations decoded in the 10 minutes before a period were median 19, 90% 31, 99% 43, at most 71; 63% of periods had more than 16. The unit test of the limit fed only 21 stations; it now feeds the limit plus 4.
+
+**Recorded band audio** (W3HFU 7.078 MHz, 2 December, 4,377 periods after the audio-gap ones are left out; heard and heartbeat lists from each build's own decodes in the engine's order, `scorecard\live\snrfix\chain_run.py` with `MAXHEARD`). The three builds run side by side; processor = user plus system seconds, start-up included, one run.
+
+| Mode | `e32cb68` | SNR fix | SNR fix + 32 |
+|---|---:|---:|---:|
+| Normal frames | 1,056 | 1,057 (+0.09%, lost 0) | 1,064 (+0.66% on the SNR fix, lost 0) |
+| Normal processor | 728.5 s | 733.1 s (+0.6%) | 766.0 s (+4.5% on the SNR fix) |
+| Deep frames | 1,070 | 1,070 (+1, −1) | 1,074 (+0.37% on the SNR fix, lost 0) |
+| Deep processor | 1,227.7 s | 1,224.6 s (−0.2%) | 1,289.1 s (+5.3% on the SNR fix) |
+
+- **SNR fix, gained:** `W0WLY: N3YFO HEARTBEAT SNR -02` (Normal and Deep; 900.5 Hz, +0.20 s; W0WLY's other frames at 498 to 799 Hz, +0.14 to +0.28 s). **Lost (Deep only):** `KE8SNO: KO4JJW HEARTBEAT SNR -04`, 601.5 Hz; the live decoders heard the same frame with the same SNR, so it was a real frame the list round had matched.
+- **Fake signal reports:** every frame gained or lost was looked up in the VPS live log for the same hours (`vps_hbreplies.jsonl`, `snr_check.py`): no frame where the live decoders heard the same sender and answered station with a different SNR. On this recording the list round produced no fake signal report that can be seen; frames no live decoder got cannot be checked.
+- **Reply hint round from 7 sync matches** (first build, the list round's limit): the same frames, Normal processor +15.3% on `e32cb68` (788.4 s against 684.1 s, an earlier side-by-side run); from 9, the same frames for 17.6% less. Kept at 9.
+- **32 stations, gained** (Normal 7, Deep 4 of the same): `N0AAS: VA3OSO HEARTBEAT SNR -05` (Fast), `WA8WQU: KD3CAQ HEARTBEAT SNR +05` (Fast), `KB4KGB: N3YFO HEARTBEAT SNR -14`, `N0EVH: KD3CAQ HEARTBEAT SNR -21`, `KI5WTH: KK4CJO SNR -21`, `KI5WTH: VA3CLN HEARTBEAT SNR -20`, `WB5BNV: VA3CLN HEARTBEAT SNR -11`. None is in the live log. Each sits at its sender's usual time offset, within 0.05 s of the sender's other frames (WA8WQU +2.23 s against +2.21 to +2.33 s; KB4KGB +0.53 against +0.49 to +0.52), and on a frequency that sender uses (`sender_place.py`). A wrong frame would sit on another station's signal.
+- **32 stations, busiest periods:** the 5% of periods with the most frames (280) +8.8% processor Normal, +7.0% Deep; the slowest Normal-speed period 1.34 → 1.97 s (Normal mode). This recording's band is not crowded; a crowded band was not measured.
+- 19 of 19 unit tests pass on both builds and on `src` as it is (with the dead-start retry); the 9 CI fixture recordings give the same records as `e32cb68`.
+
+**Label: the SNR fix adds 0.09% in Normal for +0.6% processor, 0.00% in Deep for −0.2%; 32 heard stations add 0.66% in Normal for +4.5% processor, 0.37% in Deep for +5.3%.**
+
+## 33. Heartbeat memory 1 hour (2026-12-03) [S202]
+
+Rob: "make the heartbeat memory 1 hour". `CallsignHints::kHeartbeatHours` 24 → 1, in `src` (not committed), with the SNR fix and 32 heard stations of section 32. Why: a remembered heartbeat carries its grid, and the list round shows it whole. In the live log (21 to 30 November, 214 hours, 3,548 heartbeats from 494 stations) one station changed grid: KE2DVI, FN30 at 14:43 UTC on 27 November, FN22 at 21:15 UTC, 6.5 hours later. 13 more heartbeats came from 5 stations that send some heartbeats with a grid and some without; 7 of those within an hour of the other kind.
+
+The unit test of the expiry uses `kHeartbeatHours` itself and passes at 1 hour; 19 of 19 tests pass on `src`.
+
+**Recorded band audio** (as section 32, 4,377 periods; the recording is 5.2 hours long, so the two memories differ only for heartbeats heard 1 to 5 hours before), the `snr9_32` build, heartbeat list kept 24 hours or 1 hour (`chain_run.py` `HBHOURS`), side by side:
+
+| Mode | 24 hours | 1 hour | Processor |
+|---|---:|---:|---:|
+| Normal | 1,064 | 1,064 (0 gained, 0 lost) | 732.4 s → 732.3 s |
+| Deep | 1,074 | 1,074 (0 gained, 0 lost) | 1,246.7 s → 1,245.6 s |
+
+**Label: 1-hour heartbeat memory: Normal 0.00%, Deep 0.00%, processor no change on this recording.** Frames that need a heartbeat heard more than 5 hours before cannot show on a 5.2-hour recording.
+
 ## Sources
 
 | ID | Source | How far I checked it |
@@ -4208,7 +4400,7 @@ JS8Call Plus: the same decoder, header and engine changes put into `vendor/js8co
 | S154 | Tests for section 17, 2026-11-26: VPS `/home/w3bguru/js8live/results/clips` (708 clips copied over SSH), `results/live.jsonl`; test machine `js8m86` (removed after) with `js8core-wav-decode-test` built from `149b046` and test copies; scripts, patches and results in `scorecard\nodecode-2026-11-26\` (diagnostic patches `patch_diag.py`, `patch_prof.py`, `patch_raw.py`, `patch_syn.py`; local noise `patch_whiten.py`, `patch_wretry.py`, `patch_wrnolt.py`, `patch_wrmin.py`, `patch_wrbudget.py`, `patch_winpass.py`; counts `pool.py`, `pool2.py`, `pool3.py`, `prof2.py` → `prof2_out.tsv`, `rawall.py`, `ft8sync.py`, `retrym.py`; live comparison `cmpw.py`; frame text `unpack.cpp`; crowded time `crowdtime.py`); 48 sets with `scorecard\.real_dec.py` (names `rtw`, `rg14`, `rg14b`, `EST_MULT=4`) and `.real_count.py` → `count_rtw.txt`, `count_rg14.txt`, `count_rg14b.txt`; built code: names `built`, `deepbuilt` → `count_built.txt`, `count_deepbuilt.txt`, outputs, logs and the lost-frame diagnostic patch `diag_deeplost.diff` in `built_out`; test machine `js8lnb` (removed after) | Run, counted and timed |
 | S155 | PR #10 rebuild, 2026-11-26/27: review comment https://github.com/JS8Call-improved/JS8Core/pull/10#issuecomment-7204632030; branch `spread-reading` in `scorecard\pr5-spread` on `c4c6f53` (`62a855c` + `9b798b5`); test machine `js8sp2`; test copies `patch_tune.py`, `patch_tune2.py`, `patch_t3.py`, scripts `tries.py`, `t0dist.py`, `cpuprobe.py`, `search.cpp`, chains `ci.sh`, `ci_rel.sh`, `fade.sh`, `chain7.sh`, `rest.sh`, `rest2.sh`, `noosd.sh`, results `fade.txt`, `count7.txt`, `sum7.txt`, `count_trk7.txt`, `cpusum7.txt`, `noosd.out`, all in `scorecard\pr5-rebuild-2026-11-27\`; validation `docs/spread-reading-validation.md` in the branch; PR text `scorecard\pr5-pr-text.md` | Run, counted and timed |
 | S156 | Hints-on cost of the local-noise retry, 2026-11-26: test machine `js8cpu` (ubuntu:24.04, Docker `--security-opt seccomp=unconfined`; removed after) with `js8core-wav-decode-test` built from `3b929d4` (`/tmp/b`) and from `149b046` (`/tmp/b149`); counter wrapper `scorecard\.cpu_pecount.c`; two-decoder copies of `.cpu_startup.py` and `.cpu_run.py` (v3.0.3 and ours with hints) → `scorecard\cpu_out_3b929d4\` (every crowded set stopped at its time limit inside its 5th batch; batches 0 to 3 complete); same-files comparison of the two builds, first 5 files per crowded set, one program each, pinned to cores 5, 7, 9, 11; `bcrowd` all 80 files, both builds, hints off and on, one file per program start | Run, counted and timed |
-| S157 | Fork check fix, 2026-11-27: GitHub runs https://github.com/RobBobbins/JS8Core/actions/runs/45920887140 and https://github.com/RobBobbins/JS8Core/actions/runs/45920887257 (logs read signed in); upstream `621d6de`; fixtures `scorecard\wav0`; test machine `js8ex` (removed after) with `js8core-wav-decode-test` built from `f02a22b`; desktop `scorecard\bin\dec-desk` (`0130e04`), release `scorecard\bin\dec-v303`; tools `unpack.cpp`, `tonematch.cpp`, `tonesplit.cpp`, `tonesub.cpp`, pass log `patch_log.py`, local checks `ci.sh`, records `core-records.tsv`, all in `scorecard\fork-ci-extras-2026-11-27\` | Run and counted |
+| S157 | Fork check fix, 2026-11-27: GitHub runs https://github.com/VA3OSO/JS8Core/actions/runs/45920887140 and https://github.com/VA3OSO/JS8Core/actions/runs/45920887257 (logs read signed in); upstream `621d6de`; fixtures `scorecard\wav0`; test machine `js8ex` (removed after) with `js8core-wav-decode-test` built from `f02a22b`; desktop `scorecard\bin\dec-desk` (`0130e04`), release `scorecard\bin\dec-v303`; tools `unpack.cpp`, `tonematch.cpp`, `tonesplit.cpp`, `tonesub.cpp`, pass log `patch_log.py`, local checks `ci.sh`, records `core-records.tsv`, all in `scorecard\fork-ci-extras-2026-11-27\` | Run and counted |
 | S158 | Next 37 live misses sorted by cause and all 203 decoded with `3b929d4`, 2026-11-27: VPS `results/clips` (the 138 clips not yet on the PC copied over SSH to `scorecard\live\vps_clips\`, now 203), `results/live.jsonl` (36,430,221 bytes, 03:31 UTC), `journalctl -u js8live` since 16:00 UTC 2026-11-25 (196 decoder-feed lines); test machine `js8live` (stopped after) with test programs built from `/src/ours_149b046` and `/src/ours_3b929d4`, each also as a window-length test copy (`patch_win.py` of [S134]), the test programs of `4e9ecd2`, `803477b`, `f1e6ca9` and `6012b1e` in `/tmp/b_ours_<rev>`, `scorecard\bin\dec-orig` and `dec-v303`; live program `/opt/js8live_ours_149b046` with `scorecard\live\replayclip.py`; scratchpad `m37\clip_all.py` (every clip, every build), `m37\sum_all.py`, `m37\prep37.py` (rows and `causes37.py`, a copy of [S145]'s `causes.py` with these builds) | Run and counted |
 | S159 | Live scoreboard and count reset, 2026-11-27: page https://floople.ca/js8core-testing/ read 14:55 UTC; VPS `api/state` at 14:56:08 UTC saved as `results/scoreboard-before-reset-20261127.json`; per-build split from `results/live.jsonl` (scratchpad `perbuild.py`, read-only); reset line in `results/live.jsonl`; `journalctl -u js8live` 14:56:08 to 14:56:18 UTC | Read and counted |
 | S160 | JS8Core main in the live test, 2026-11-27: upstream https://github.com/JS8Call-improved/JS8Core (tags: `v0.1.0` = `cba17f3` only; main `c4c6f53`); `js8live` machine `/src/main_c4c6f53`, `/tmp/b_main`, `/opt/js8live_main_c4c6f53`; replay `scorecard\live\replayclip.py` on `vps_clips\20261127-002545_Normal_1598Hz_…`; page patch scratchpad `page\patch4.py`; test copy `/tmp/t4` in `js8live` (stopped after); VPS `api/state` and `journalctl -u js8live` 15:20 to 15:21 UTC | Built, run and checked |
@@ -4249,3 +4441,8 @@ JS8Call Plus: the same decoder, header and engine changes put into `vendor/js8co
 | S195 | Fast and Turbo live, 2026-12-02: `scorecard\live\speed_gap.py` on `newclips3\live.jsonl` and, over SSH, on the VPS `~/js8live/results/live.jsonl` from 21:18:42 UTC 30 Nov (read in place); section 15's figures | Counted |
 | S196 | Heartbeat list test, 2026-12-02: test copy `scorecard\live\patch_hbl.py` on a copy of the working tree (`/src/w_hbl`, `/tmp/b_hbl`); lists `scorecard\live\hb_lists.py` from `newclips3\live.jsonl` (`/tmp/hb_lists.jsonl`), made-up frames `scorecard\live\hbfake.cpp` (`/tmp/hbfake`); runner `scorecard\live\hb_run.py` (results `/tmp/hb_n.jsonl`, `/tmp/hb_d.jsonl`), `hb_sum.py`; noise `/tmp/hb_noise.py` (`noise4`, `bnoise`, `cnoise`, `enoise`, `enoise3`); processor `/tmp/hb_cpu.py`; `src\engine\callsign_hints.hpp` read; JS8Call Plus `JS8_Mode/JS8.cpp` (`plusHints`) searched | Tested; counted |
 | S197 | Heartbeat matching built, 2026-12-02: `include/js8core/decoder_state.hpp`, `src/decoder/legacy_decoder.cpp`, `src/engine/callsign_hints.hpp`, `include/js8core/engine.hpp`, `tools/wav_decode_test.cpp`, `tools/callsign_hints_test.cpp`; `ctest`; fixtures; `scorecard\live\hb_run2.py` (BIN = built decoder) against the [S196] results; `/tmp/hb_noise.py` on `/tmp/b_hb`; JS8Call Plus `vendor/js8core-plus` patched, `js8call-plus-build\build.ps1 -Step build` | Built; checked |
+| S198 | Change-by-change measurement, 2026-12-02: recordings from the VPS live test (`server.py` recording, `recordings/YYYYMMDD-HH.bin`), copied to `scorecard\chain\rec\`; test machine `js8chain` (linux/amd64) with the 38 builds in `/opt/dec/`; `scorecard\chain\chain_prep.py`, `chain_run.py`, `chain_round.sh`, `chain_loop.sh`, `chain_table.py`, frame texts from `/opt/chain_note`; results `scorecard\chain\out\` (round 5, cut-off 20:53:10 UTC) | Running; counted to round 5 |
+| S199 | Heartbeat misses, 2026-12-03: VPS `results/live.jsonl` (read over SSH, counting scripts piped in; `/tmp/hbshare.py` copied there), 14 clips copied to `scorecard\live\hbclips\` with per-period lists `rows.jsonl`; test machine `js8live`: builds `/tmp/b_f28` (`f28d30c`), `/tmp/b_hbc` (`928b364`), `/tmp/b_ds3` (working tree with the dead-start retry), `/tmp/b_nonear` (`928b364` + `JS8_NONEAR`); scripts `scorecard\live\hbmiss_run.py`, `hbclips\probe4.py` (`/tmp/frame_probe`), `hbclips\tonepow.py`, `hbclips\nn_text.py`, `nonear_runs.sh` with `hb_run2.py` on `/tmp/al_rows.jsonl` and `/tmp/al_fk.jsonl`, `fake_check.py`; `/tmp/unpack` rebuilt from `hbclips\unpack_tool.cpp`; rule removed: `/tmp/b_ds3` (working tree), recorded audio in `js8chain` with a copy of `scorecard\chain\chain_run.py` in `scorecard\live\hbclips\chainnr\` (build `wtnr`, results `wtnr.*.jsonl`, side-by-side processor runs `cpu\`), `compare.py` | Run and counted; rule removed |
+| S200 | Heartbeat-list senders, 2026-12-03: live log `scorecard\live\newclips3\live.jsonl` (sender counts, script in the session scratchpad); test copy `scorecard\live\hbsend\patch_hbsend.py` on `e32cb68`; test machine `js8live`: `/tmp/b_e32`, `/tmp/b_hbs`, Deep parts `/tmp/b_dp` (`scorecard\live\patch_deepparts.py` on `e32cb68`), `/tmp/dp4.py`, `/tmp/hbs_run.py` (from `hbmiss_run.py`), `/tmp/one.py`; recorded audio in `js8chain` with a copy of `scorecard\chain\chain_run.py` in `scorecard\live\hbsend\` (builds `e32`, `hbs`, results `out\`), `compare.py` | Run and counted |
+| S201 | SNR fix and 32 heard stations, 2026-12-03: `scorecard\live\snrfix\` (`patch_snrfix.py` on `e32cb68`'s `legacy_decoder.cpp`, `patch_test32.py` on `tools/callsign_hints_test.cpp`, `chain_run.py` with `MAXHEARD`, `compare.py` with `OUT`, `snr_check.py` against `vps_hbreplies.jsonl` (VPS `results/live.jsonl` heartbeat-reply rows, periods 1796237000 to 1796252400), `sender_place.py`; results `out\` first run with builds `e32`, `snr` (from 7 sync), `snr32`, `snr9`; `out2\` side-by-side run `e32`, `snr9`, `snr9_32`); test machine `js8chain`, `/src/snr*`, `/bld/snr*`, `/opt/dec/snr*`, `/tmp/cp` periods; live-log station counts per 10 minutes from `scorecard\live\newclips3\live.jsonl` (script in the session scratchpad); `src` built and tested as `/src/wt2` | Built; run and counted |
+| S202 | Heartbeat memory 1 hour, 2026-12-03: `src/engine/callsign_hints.hpp`, `include/js8core/engine.hpp`; `src` built and tested as `/src/wt3` in `js8chain`; `scorecard\live\snrfix\chain_run.py` with `HBHOURS`, build `snr9_32`, results `out3\` (`hb24`, `hb1`), `compare.py`; grid changes from `scorecard\live\newclips3\live.jsonl` (script in the session scratchpad) | Built; run and counted |
